@@ -21,6 +21,7 @@ Milestone 1: project setup (two commits).
 - Version notes:
   - TypeScript is pinned to 6.0.x, not 7.0, because typescript-eslint does not support TS 7 yet. Move to 7 when it does.
   - redis-py is 5.x because arq requires `redis<6`.
+- CI fix: `astral-sh/setup-uv` doesn't publish a moving `v10` tag, so it is pinned to `v10.4.2`.
 - Verified locally: `make up`, `make migrate`, `make lint`, `make test` all pass. The health check is 200 directly and through the Vite proxy, 503 with Redis stopped, and 200 again after Redis restarts. The worker ran the `noop` job.
 - Files: `CLAUDE.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`, `README.md`, `Makefile`, `docker-compose.yml`, `.env.example`, `.gitignore`, `.gitattributes`, `.nvmrc`, `.github/workflows/ci.yml`, `backend/**`, `frontend/**`.
 
