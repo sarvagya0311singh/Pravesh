@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **planned** (no code yet). Last updated 2026-12-14.
+Status: **Milestone 1 skeleton** (health check only, no business features). Last updated 2026-12-15.
 
 ## Tech stack
 
@@ -67,6 +67,25 @@ One FastAPI app split into modules. Modules call each other only through public 
   - Hold: `active`, `converted`, `expired`, `released`.
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
 - **Check-in:** scan the QR, verify the signature, then a single locked update marks the ticket as used, so a duplicate scan is rejected.
+
+## Repository layout (Milestone 1)
+
+```
+backend/            uv project (Python 3.14)
+  app/main.py       FastAPI app factory, CORS, lifespan (closes DB pool and Redis)
+  app/core/         config.py (pydantic-settings, reads repo-root .env), db.py (async engine, Base), redis.py
+  app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
+  app/modules/      identity, events, booking, tickets, notify (empty packages for now)
+  app/worker.py     ARQ WorkerSettings (noop example job)
+  migrations/       Alembic (async), URL taken from settings
+  tests/            pytest + pytest-asyncio + httpx (against real docker Postgres/Redis)
+frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, TanStack Query, React Router 8
+  src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
+  vite.config.ts    dev proxy /api -> http://localhost:8000, Vitest config
+docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
+```
+
+Local ports: API 8000, web 5173, Postgres 5432, Redis 6379 (all bound to localhost).
 
 ## To be designed next
 

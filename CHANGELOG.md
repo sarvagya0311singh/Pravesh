@@ -5,6 +5,25 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-15 · Account B · main
+
+Milestone 1: project setup (two commits).
+- **Commit 1 (docs):** recorded D-012 to D-017 (work on `main`, visual direction, holds in Postgres, late payments, purchase limits, two machines). Updated the CLAUDE.md branch rule and D-011 text for D-012. ARCHITECTURE.md now matches D-014 and includes the checkout flow and order/hold states.
+- **Commit 2 (skeleton):**
+  - Backend (`backend/`, uv, Python 3.14): FastAPI app, pydantic-settings config (reads the repo-root `.env`), async SQLAlchemy 2.1 + asyncpg, async Redis client, ARQ worker with a `noop` job, Alembic (async, no tables yet), empty module packages `identity`, `events`, `booking`, `tickets`, `notify`.
+  - `GET /api/health` runs `SELECT 1` and Redis `PING` (2s timeout each). It returns 200 `{"status":"ok","db":"ok","redis":"ok"}`, or 503 naming the part that failed.
+  - Tests: 3 pytest tests (real Postgres/Redis, plus DB-down and Redis-down cases). ruff + mypy (strict) are clean.
+  - Frontend (`frontend/`): React 19, Vite 8, Tailwind 4, shadcn/ui (radix-nova), TanStack Query, React Router 8, ESLint + Prettier, Vitest (2 tests). The placeholder health page polls `/api/health` through the Vite proxy. D-013 colours, fonts (self-hosted via Fontsource) and motion tokens are in `src/index.css`. The shadcn button press is changed to scale 0.97 with the D-013 easing. A global `prefers-reduced-motion` rule is added.
+  - `docker-compose.yml`: Postgres 19 and Redis 8 (alpine, multi-arch), with named volumes, healthchecks and ports bound to 127.0.0.1.
+  - Makefile (`up`, `down`, `install`, `migrate`, `backend`, `worker`, `frontend`, `test`, `lint`), `.env.example`, `.gitignore`, `.gitattributes` (LF), `.nvmrc` (Node 26 LTS), `backend/.python-version`, both lockfiles.
+  - CI (`.github/workflows/ci.yml`) has two jobs. Backend: uv sync, ruff, mypy, alembic, pytest, with Postgres/Redis service containers. Frontend: npm ci, eslint, prettier, tsc, vitest, build.
+  - README with a quickstart for WSL2 and macOS.
+- Version notes:
+  - TypeScript is pinned to 6.0.x, not 7.0, because typescript-eslint does not support TS 7 yet. Move to 7 when it does.
+  - redis-py is 5.x because arq requires `redis<6`.
+- Verified locally: `make up`, `make migrate`, `make lint`, `make test` all pass. The health check is 200 directly and through the Vite proxy, 503 with Redis stopped, and 200 again after Redis restarts. The worker ran the `noop` job.
+- Files: `CLAUDE.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`, `README.md`, `Makefile`, `docker-compose.yml`, `.env.example`, `.gitignore`, `.gitattributes`, `.nvmrc`, `.github/workflows/ci.yml`, `backend/**`, `frontend/**`.
+
 ## 2026-12-13 · Account A · (no repo yet)
 
 - Agreed the brain/builder workflow (D-011): Account A plans and reviews via GitHub, Account B builds with Claude Code. No extra task files.

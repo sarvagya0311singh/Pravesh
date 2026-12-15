@@ -1,0 +1,120 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/*
+ * Pravesh theme tokens (D-013: premium dark "cinema lobby", Marquee gold accent).
+ * The app is dark-only. Raw palette values live in :root; shadcn/ui's semantic variables
+ * (--background, --primary, ...) point at them, and @theme exposes them to Tailwind
+ * as utilities such as bg-card, text-gold, text-urgency, font-display, ease-out-snap.
+ * Full design system: DESIGN.md (written after Milestone 1).
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: dark;
+
+  /* Palette (D-013) */
+  --pv-page: #0e0d0b;
+  --pv-card: #1a1815;
+  --pv-text: #f3eee4;
+  --pv-muted: #a39c8e;
+  --pv-gold: #d4a853; /* main actions, prices, selection only */
+  --pv-bulb: #f6d58a; /* marquee bulb highlight */
+  --pv-red: #e5604f; /* errors, sold out, already used */
+  --pv-green: #6fbf73; /* valid, success */
+  --pv-orange: #f2a65a; /* urgency: "only 12 left" */
+  --pv-line: #2c2924; /* hairline borders on dark */
+  --pv-raised: #24211d; /* inputs, hover surfaces */
+
+  /* shadcn/ui semantic variables */
+  --background: var(--pv-page);
+  --foreground: var(--pv-text);
+  --card: var(--pv-card);
+  --card-foreground: var(--pv-text);
+  --popover: var(--pv-card);
+  --popover-foreground: var(--pv-text);
+  --primary: var(--pv-gold);
+  --primary-foreground: var(--pv-page);
+  --secondary: var(--pv-raised);
+  --secondary-foreground: var(--pv-text);
+  --muted: var(--pv-raised);
+  --muted-foreground: var(--pv-muted);
+  --accent: var(--pv-raised);
+  --accent-foreground: var(--pv-text);
+  --destructive: var(--pv-red);
+  --border: var(--pv-line);
+  --input: var(--pv-line);
+  --ring: var(--pv-gold);
+  --radius: 0.75rem;
+
+  /* Motion (D-013) */
+  --pv-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --pv-press-duration: 160ms;
+  --pv-color-duration: 200ms;
+}
+
+@theme inline {
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Playfair Display Variable', ui-serif, Georgia, serif;
+  --font-heading: var(--font-display);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Pravesh-specific colours */
+  --color-gold: var(--pv-gold);
+  --color-bulb: var(--pv-bulb);
+  --color-success: var(--pv-green);
+  --color-danger: var(--pv-red);
+  --color-urgency: var(--pv-orange);
+
+  --ease-out-snap: var(--pv-ease-out);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Always respect reduced motion (D-013). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
