@@ -1,0 +1,75 @@
+import { ApiError, apiFetch } from '@/lib/api'
+
+export type Role = 'buyer' | 'organiser' | 'admin'
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  role: Role
+  organiser_name: string | null
+  email_verified: boolean
+  has_password: boolean
+}
+
+export interface Providers {
+  google: boolean
+}
+
+/** The logged-in user, or null when logged out (401). */
+export async function fetchMe(signal?: AbortSignal): Promise<User | null> {
+  try {
+    return await apiFetch<User>('/api/auth/me', { signal })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null
+    throw err
+  }
+}
+
+export const fetchProviders = (signal?: AbortSignal) =>
+  apiFetch<Providers>('/api/auth/providers', { signal })
+
+export const login = (body: { email: string; password: string }) =>
+  apiFetch<User>('/api/auth/login', { method: 'POST', body })
+
+export const register = (body: { name: string; email: string; password: string }) =>
+  apiFetch<User>('/api/auth/register', { method: 'POST', body })
+
+export const logout = () => apiFetch<void>('/api/auth/logout', { method: 'POST' })
+
+export const becomeOrganiser = (body: { organiser_name: string }) =>
+  apiFetch<User>('/api/me/organiser', { method: 'POST', body })
+
+export const GOOGLE_LOGIN_URL = '/api/auth/google/login'
+
+export const ROLE_LABEL: Record<Role, string> = {
+  buyer: 'Buyer',
+  organiser: 'Organiser',
+  admin: 'Admin',
+}
+
+/** Messages for /login?error=google&reason=… (set by the Google callback). */
+export function googleErrorMessage(reason: string | null): string {
+  switch (reason) {
+    case 'cancelled':
+      return 'Google sign-in was cancelled. Try again, or log in with your email.'
+    case 'unverified_email':
+      return "Your Google email isn't verified, so we couldn't link it to your account. Log in with your password instead."
+    case 'inactive':
+      return 'This account has been deactivated.'
+    case 'disabled':
+      return "Google sign-in isn't available right now. Log in with your email."
+    default:
+      return "Google sign-in didn't work. Try again, or log in with your email."
+  }
+}
+
+export const PASSWORD_MIN = 8
+export const PASSWORD_MAX = 128
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function validateEmail(email: string): string | undefined {
+  if (!email.trim()) return 'Enter your email.'
+  if (!EMAIL_PATTERN.test(email.trim())) return 'Enter a valid email, like name@example.com.'
+  return undefined
+}

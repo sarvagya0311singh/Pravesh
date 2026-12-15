@@ -1,9 +1,9 @@
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 
-import { HealthPage } from '@/pages/HealthPage'
+import { routes } from '@/routes'
 
-const router = createBrowserRouter([{ path: '/', element: <HealthPage /> }])
+const router = createBrowserRouter(routes)
 
 export default function App() {
   return <RouterProvider router={router} />

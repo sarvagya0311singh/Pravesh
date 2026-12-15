@@ -273,7 +273,7 @@ The organiser dashboard uses a 14px body and 13px tables; see [Area guidance](#a
 ### Named Rules
 **The Sentence Case Rule.** Every heading, label, button and chip is in sentence case ("Book 2 tickets", not "Book 2 Tickets" or "BOOK 2 TICKETS"). No spaced-out all-caps labels or eyebrow text.
 
-**The Serif Is the Show Rule.** Playfair Display is only for the poster and event titles (and the date stub's day number). Section headings, buttons and forms are always Instrument Sans.
+**The Serif Is the Show Rule.** Playfair Display is only for the poster and event titles (and the date stub's day number), plus two small brand moments: the "Pravesh" wordmark and the single page title on the log in / create account screens (Playfair 700, 28px). Section headings, buttons and forms are always Instrument Sans.
 
 **The No Highlight Words Rule.** Never colour a single word inside a normal heading ("Find your *next* show" in gold). Headings are one colour.
 

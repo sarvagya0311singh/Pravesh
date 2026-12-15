@@ -14,6 +14,77 @@ export class ApiUnreachableError extends Error {
   }
 }
 
+/** The API answered with an error. `message` is safe to show; `fields` maps field → message. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly fields: Record<string, string>
+
+  constructor(status: number, message: string, fields: Record<string, string> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fields = fields
+  }
+}
+
+const FALLBACK_MESSAGE = 'Something went wrong on our side. Try again in a moment.'
+
+interface ValidationIssue {
+  loc?: unknown[]
+  msg?: string
+}
+
+/** Turn a FastAPI error body into a message and per-field messages. */
+function parseError(status: number, body: unknown): ApiError {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return new ApiError(status, detail)
+  if (Array.isArray(detail)) {
+    const fields: Record<string, string> = {}
+    for (const issue of detail as ValidationIssue[]) {
+      const field = issue.loc?.at(-1)
+      if (typeof field === 'string' && !fields[field]) {
+        fields[field] = (issue.msg ?? 'Check this field.').replace(/^Value error, /, '')
+      }
+    }
+    return new ApiError(status, 'Check the highlighted fields.', fields)
+  }
+  return new ApiError(status, FALLBACK_MESSAGE)
+}
+
+/**
+ * Call the API (same origin: the Vite proxy in development, the Vercel proxy in production).
+ * The session cookie travels automatically; the browser adds the Origin header the API
+ * checks on non-GET requests.
+ */
+export async function apiFetch<T>(
+  path: string,
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method: options.method ?? 'GET',
+      signal: options.signal,
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        ...(options.body !== undefined && { 'Content-Type': 'application/json' }),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiUnreachableError()
+  }
+  if (res.status === 204) return undefined as T
+  const body: unknown = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (body === null && res.status >= 500) throw new ApiUnreachableError()
+    throw parseError(res.status, body)
+  }
+  return body as T
+}
+
 function isHealth(value: unknown): value is Health {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
