@@ -1,0 +1,249 @@
+"""Identity business logic. Routers and the CLI call these; each function is one unit of work."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.identity.models import OAuthAccount, Role, Session, User
+from app.modules.identity.security import (
+    hash_password_async,
+    hash_token,
+    new_session_token,
+    verify_password_async,
+)
+
+SESSION_LIFETIME = timedelta(days=14)
+LAST_SEEN_INTERVAL = timedelta(hours=1)
+GOOGLE = "google"
+
+
+class EmailTakenError(Exception):
+    """An account with this email already exists."""
+
+
+class GoogleSignInError(Exception):
+    """Google sign-in could not be completed; `reason` is a short code for the frontend."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- Users -------------------------------------------------------------------------------
+
+
+async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
+    return await db.scalar(select(User).where(User.email == email.lower()))
+
+
+async def register(db: AsyncSession, *, name: str, email: str, password: str) -> User:
+    """Create a buyer account. Raises EmailTakenError if the email is in use."""
+    if await get_user_by_email(db, email) is not None:
+        raise EmailTakenError
+    user = User(
+        name=name,
+        email=email.lower(),
+        password_hash=await hash_password_async(password),
+        role=Role.BUYER,
+    )
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # two sign-ups with the same email at the same moment
+        await db.rollback()
+        raise EmailTakenError from exc
+    await db.refresh(user)
+    return user
+
+
+async def authenticate(db: AsyncSession, *, email: str, password: str) -> User | None:
+    """Return the user if the email and password match an active account, else None.
+
+    Always runs one argon2 verification so timing doesn't reveal whether the email exists.
+    """
+    user = await get_user_by_email(db, email)
+    ok, new_hash = await verify_password_async(password, user.password_hash if user else None)
+    if user is None or not ok or not user.is_active:
+        return None
+    if new_hash is not None:  # cost parameters changed since this hash was made
+        user.password_hash = new_hash
+        await db.commit()
+    return user
+
+
+async def become_organiser(db: AsyncSession, user: User, organiser_name: str) -> User:
+    """Switch a buyer to organiser mode (D-021). Organisers and admins keep their role and
+    only update their organiser display name."""
+    user.organiser_name = organiser_name
+    if user.role == Role.BUYER:
+        user.role = Role.ORGANISER
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def create_or_promote_admin(
+    db: AsyncSession, *, email: str, name: str | None, password: str | None
+) -> tuple[User, bool]:
+    """Used only by the CLI (D-021). Returns (user, created)."""
+    user = await get_user_by_email(db, email)
+    if user is not None:
+        user.role = Role.ADMIN
+        await db.commit()
+        return user, False
+    if not password:
+        raise ValueError("A password is needed to create a new admin account.")
+    user = User(
+        email=email.lower(),
+        name=name or email.split("@")[0],
+        password_hash=await hash_password_async(password),
+        role=Role.ADMIN,
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user, True
+
+
+# --- Sessions ----------------------------------------------------------------------------
+
+
+async def create_session(
+    db: AsyncSession, user: User, *, user_agent: str | None, ip: str | None
+) -> str:
+    """Start a session and return the raw token for the cookie. Only its hash is stored."""
+    token = new_session_token()
+    now = utcnow()
+    db.add(
+        Session(
+            user_id=user.id,
+            token_hash=hash_token(token),
+            expires_at=now + SESSION_LIFETIME,
+            last_seen_at=now,
+            user_agent=(user_agent or "")[:512] or None,
+            ip=(ip or "")[:45] or None,
+        )
+    )
+    await db.commit()
+    return token
+
+
+async def user_for_token(db: AsyncSession, token: str) -> User | None:
+    """The active user behind a session token, or None if it is unknown or expired.
+
+    Touches last_seen_at at most once per hour to avoid a write on every request.
+    """
+    now = utcnow()
+    row = (
+        await db.execute(
+            select(Session, User)
+            .join(User, Session.user_id == User.id)
+            .where(Session.token_hash == hash_token(token), Session.expires_at > now)
+        )
+    ).first()
+    if row is None:
+        return None
+    session, user = row
+    if not user.is_active:
+        return None
+    if now - session.last_seen_at >= LAST_SEEN_INTERVAL:
+        session.last_seen_at = now
+        await db.commit()
+    return user
+
+
+async def delete_session(db: AsyncSession, token: str) -> None:
+    await db.execute(delete(Session).where(Session.token_hash == hash_token(token)))
+    await db.commit()
+
+
+async def delete_expired_sessions(db: AsyncSession) -> int:
+    """Daily cleanup (ARQ cron). Expired sessions are already ignored; this just frees space."""
+    result = await db.execute(delete(Session).where(Session.expires_at <= utcnow()))
+    await db.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+# --- Google sign-in (D-023) --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GoogleIdentity:
+    sub: str
+    email: str
+    email_verified: bool
+    name: str
+
+
+async def sign_in_with_google(db: AsyncSession, identity: GoogleIdentity) -> User:
+    """Find, link or create the user for a verified Google identity.
+
+    1. A Google account already linked: that user.
+    2. A user with the same email: linked only if Google says the email is verified.
+    3. Nobody with that email: a new buyer without a password.
+    """
+    now = utcnow()
+    email = identity.email.lower()
+
+    linked = await db.scalar(
+        select(User)
+        .join(OAuthAccount, OAuthAccount.user_id == User.id)
+        .where(OAuthAccount.provider == GOOGLE, OAuthAccount.provider_account_id == identity.sub)
+    )
+    if linked is not None:
+        if not linked.is_active:
+            raise GoogleSignInError("inactive")
+        return linked
+
+    user = await get_user_by_email(db, email)
+    if user is not None:
+        if not identity.email_verified:
+            # Linking on an unverified email would let anyone take over the account.
+            raise GoogleSignInError("unverified_email")
+        if not user.is_active:
+            raise GoogleSignInError("inactive")
+        if user.email_verified_at is None:
+            user.email_verified_at = now
+    else:
+        user = User(
+            email=email,
+            name=identity.name[:100] or email.split("@")[0],
+            password_hash=None,
+            role=Role.BUYER,
+            email_verified_at=now if identity.email_verified else None,
+        )
+        db.add(user)
+        await db.flush()
+
+    db.add(OAuthAccount(user_id=user.id, provider=GOOGLE, provider_account_id=identity.sub))
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # the same Google account linked twice at the same moment
+        await db.rollback()
+        raise GoogleSignInError("conflict") from exc
+    await db.refresh(user)
+    return user
+
+
+__all__ = [
+    "EmailTakenError",
+    "GoogleIdentity",
+    "GoogleSignInError",
+    "authenticate",
+    "become_organiser",
+    "create_or_promote_admin",
+    "create_session",
+    "delete_expired_sessions",
+    "delete_session",
+    "register",
+    "sign_in_with_google",
+    "user_for_token",
+    "utcnow",
+]

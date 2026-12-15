@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 1 skeleton** (health check only, no business features). Last updated 2026-12-15.
+Status: **Milestone 2** (accounts, sessions, roles, Google sign-in). Last updated 2026-12-16.
 
 ## Tech stack
 
@@ -12,7 +12,7 @@ Status: **Milestone 1 skeleton** (health check only, no business features). Last
 | Backend API | Python, FastAPI |
 | Database access | SQLAlchemy 2.0 + Alembic migrations |
 | Validation | Pydantic (backend), TypeScript types generated from the OpenAPI spec (frontend) |
-| Auth | Own JWT/session auth + Google OAuth (Authlib), role-based access |
+| Auth | Server-side sessions in Postgres, httpOnly cookie (D-020), argon2id passwords (pwdlib), Google OpenID Connect (Authlib + joserfc), roles buyer/organiser/admin (D-021) |
 | Background jobs | ARQ worker (Redis-based) |
 | Database | PostgreSQL (source of truth for inventory, holds and orders; row locks prevent overselling) |
 | Queue / rate limiting | Redis (ARQ job queue, rate limiting; later a "fast gate" counter in front of checkout, D-014) |
@@ -51,6 +51,23 @@ One FastAPI app split into modules. Modules call each other only through public 
 | `tickets` | Ticket issuing, signed QR codes, check-in |
 | `notify` | Emails (sent from the worker) |
 
+## Identity module (Milestone 2)
+
+Everything lives in `backend/app/modules/identity/` (`models`, `schemas`, `service`, `router`, `dependencies`, `google`, `security`, `cli`, `jobs`). Other modules use only its public dependencies: `CurrentUser` / `current_user` (401) and `require_role(...)` (403), imported from `app.modules.identity`.
+
+Tables (D-019 conventions: UUIDv7 keys, timestamptz in UTC):
+- `users`: email (unique, lower-case, CHECK), `password_hash` (null for Google-only users), name, role (`buyer`/`organiser`/`admin`, varchar + CHECK), `organiser_name`, `email_verified_at`, `is_active`, timestamps.
+- `oauth_accounts`: user_id (FK, cascade), provider, `provider_account_id`; unique (provider, provider_account_id).
+- `sessions`: user_id (FK, cascade), `token_hash` (SHA-256, unique), `expires_at` (14 days), `last_seen_at`, `user_agent`, `ip`.
+
+Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/providers`, `GET /api/auth/google/login`, `GET /api/auth/google/callback`, `POST /api/me/organiser`.
+
+- **Login flow:** check the Redis failure counter for (email, IP) (5 per 15 minutes, D-022), then verify the argon2id hash (always run, even for unknown emails, so timing reveals nothing). On success insert a `sessions` row with the token's hash and set the `pravesh_session` cookie (httpOnly, SameSite=Lax, Secure outside development). Each request: hash the cookie, look up an unexpired session of an active user, and touch `last_seen_at` at most hourly. Logout deletes the row. An ARQ cron job deletes expired sessions daily (03:00 UTC).
+- **CSRF:** `OriginCheckMiddleware` (`app/core/origin_check.py`) rejects any non-GET/HEAD/OPTIONS request whose `Origin` is missing or not in `CORS_ORIGINS`. Server-to-server endpoints (the Razorpay webhook) will be exempted by path.
+- **Google flow (D-023):** `/google/login` stores {nonce, PKCE verifier} in Redis under a random state (10 minutes) and sets the same state in a short cookie, then redirects to Google. `/google/callback` requires query state = cookie state and deletes it from Redis (single use), exchanges the code with the verifier, verifies the ID token (signature from Google's JWKS, issuer, audience, expiry, nonce), then finds the linked user, links an existing user only if the email is verified, or creates a new one. Success sets the session cookie and redirects to `FRONTEND_URL/account`; failure redirects to `/login?error=google&reason=...`.
+- **Admins:** only via `make create-admin EMAIL=...` (creates, or promotes an existing user).
+- **Frontend:** `useAuth()` reads `GET /api/auth/me` through TanStack Query (null when 401); `RequireAuth` and `RequireRole` route wrappers redirect to `/login` (remembering where to return) or show a "this page is for organisers" message. Pages: `/`, `/login`, `/register`, `/account`, `/organiser` (placeholder), `/health`.
+
 ## Key flows
 
 - **Checkout (D-014, D-016):**
@@ -68,17 +85,19 @@ One FastAPI app split into modules. Modules call each other only through public 
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
 - **Check-in:** scan the QR, verify the signature, then a single locked update marks the ticket as used, so a duplicate scan is rejected.
 
-## Repository layout (Milestone 1)
+## Repository layout
 
 ```
 backend/            uv project (Python 3.14)
   app/main.py       FastAPI app factory, CORS, lifespan (closes DB pool and Redis)
-  app/core/         config.py (pydantic-settings, reads repo-root .env), db.py (async engine, Base), redis.py
+  app/core/         config.py (pydantic-settings, reads repo-root .env), db.py (async engine, Base with naming convention),
+                    redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
-  app/modules/      identity, events, booking, tickets, notify (empty packages for now)
-  app/worker.py     ARQ WorkerSettings (noop example job)
+  app/modules/      identity (Milestone 2); events, booking, tickets, notify (empty packages for now)
+  app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup cron)
   migrations/       Alembic (async), URL taken from settings
-  tests/            pytest + pytest-asyncio + httpx (against real docker Postgres/Redis)
+  tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
+                    database and Redis DB 15 (conftest.py creates and migrates it)
 frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, TanStack Query, React Router 8
   src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
   vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), Vitest config
@@ -89,4 +108,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Database schema, folder structure, API outline, detailed checkout and hold design.
+Events and ticket tiers schema (Milestone 3), detailed checkout and hold design.

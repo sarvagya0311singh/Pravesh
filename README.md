@@ -65,9 +65,33 @@ If you change `FRONTEND_PORT`, update `CORS_ORIGINS` to match. For a one-off run
 ### 4. Tests and linters
 
 ```bash
-make test       # pytest (needs `make up`) + vitest
+make test       # pytest (needs `make up`; uses a separate pravesh_test database) + vitest
 make lint       # ruff, mypy, eslint, prettier, tsc
 ```
+
+### 5. Accounts
+
+Open http://localhost:5180, then use "Create an account" to make a buyer account. On the account page, "Become an organiser" switches on organiser mode.
+
+**Create an admin.** Admins can only be made from the command line, never on the website:
+
+```bash
+make create-admin EMAIL=you@example.com                       # asks for a password
+make create-admin EMAIL=you@example.com ADMIN_NAME="Your Name"
+```
+
+If the email already has an account, it is promoted to admin. Otherwise a new admin account is created.
+
+### 6. Set up Google sign-in (optional)
+
+Without these settings the "Continue with Google" button is simply hidden.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one). Go to **APIs & Services → OAuth consent screen**, choose **External**, and fill in the app name and your email. Add yourself as a test user.
+2. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**, application type **Web application**.
+3. Under **Authorised redirect URIs**, add `http://localhost:5180/api/auth/google/callback`. It must match `GOOGLE_REDIRECT_URL` exactly, so change both if you change `FRONTEND_PORT`.
+4. Copy the client ID and secret into your `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then restart `make backend`.
+
+Each machine (WSL2 and Mac) uses the same redirect URI, so one OAuth client works on both. Never commit the secret.
 
 ### Day to day
 

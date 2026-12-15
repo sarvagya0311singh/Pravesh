@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.db import Base
 
 # Import each module's models here as they are added, so autogenerate can see them.
+from app.modules.identity import models as identity_models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)

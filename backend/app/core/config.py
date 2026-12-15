@@ -23,11 +23,35 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # Comma-separated list of allowed browser origins (the Vite dev server by default).
+    # Also used by the Origin check on non-GET requests (CSRF protection, D-020).
     cors_origins: str = "http://localhost:5180"
+
+    # Where the browser app lives; Google sign-in redirects back here.
+    frontend_url: str = "http://localhost:5180"
+
+    # Session cookie (D-020). The cookie is always Secure outside development.
+    session_cookie_secure: bool = False
+
+    # Google sign-in (D-023). Optional: disabled unless both id and secret are set.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_url: str = "http://localhost:5180/api/auth/google/callback"
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == "development"
+
+    @property
+    def cookie_secure(self) -> bool:
+        return self.session_cookie_secure or not self.is_development
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
 
 @lru_cache
