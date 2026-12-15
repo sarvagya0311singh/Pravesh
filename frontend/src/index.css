@@ -7,26 +7,51 @@
  * The app is dark-only. Raw palette values live in :root; shadcn/ui's semantic variables
  * (--background, --primary, ...) point at them, and @theme exposes them to Tailwind
  * as utilities such as bg-card, text-gold, text-urgency, font-display, ease-out-snap.
- * Full design system: DESIGN.md (written after Milestone 1).
+ * Full design system: DESIGN.md at the repo root. Tokens here must match it exactly.
  */
 
 @custom-variant dark (&:is(.dark *));
 
+/* Hover effects only for real hover devices (DESIGN.md "Motion"): no sticky hover on touch. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: dark;
 
-  /* Palette (D-013) */
-  --pv-page: #0e0d0b;
-  --pv-card: #1a1815;
-  --pv-text: #f3eee4;
-  --pv-muted: #a39c8e;
-  --pv-gold: #d4a853; /* main actions, prices, selection only */
-  --pv-bulb: #f6d58a; /* marquee bulb highlight */
-  --pv-red: #e5604f; /* errors, sold out, already used */
-  --pv-green: #6fbf73; /* valid, success */
-  --pv-orange: #f2a65a; /* urgency: "only 12 left" */
+  /* Palette (D-013, DESIGN.md "Colors"). Keep in sync with DESIGN.md. */
+  /* Neutral surfaces and text */
+  --pv-page: #0e0d0b; /* page background */
+  --pv-card: #1a1815; /* cards, sheets, date stub */
+  --pv-raised: #24211d; /* inputs, chips, hover surfaces */
   --pv-line: #2c2924; /* hairline borders on dark */
-  --pv-raised: #24211d; /* inputs, hover surfaces */
+  --pv-text: #f3eee4; /* primary text */
+  --pv-text-secondary: #c9bfae; /* supporting text */
+  --pv-muted: #a39c8e; /* metadata, helper text, notes */
+  /* Gold: actions, prices, selection only */
+  --pv-gold: #d4a853; /* fills, selection borders */
+  --pv-gold-text: #e6c27a; /* gold as text or outline on dark */
+  --pv-bulb: #f6d58a; /* marquee bulbs, poster title, prices */
+  --pv-on-gold: #1a1408; /* text on gold fills */
+  /* Signals (functional only) */
+  --pv-red: #f28b82; /* errors, sold out, already used */
+  --pv-green: #6fbf73; /* valid, success */
+  --pv-orange: #f2a65a; /* urgency: "Only 12 left" */
+  /* Stage (decoration only, never a signal) */
+  --pv-hero: #1a120a; /* event hero backdrop */
+  --pv-curtain: #3a0f14; /* velvet curtain strip */
+  /* Component surfaces */
+  --pv-stub: #181512; /* ticket stub, default */
+  --pv-stub-selected: #2a2010; /* ticket stub, selected */
+  --pv-stub-soldout: #13110e; /* ticket stub, sold out */
+  --pv-text-soldout: #7e786e; /* sold-out tier name and price */
+  --pv-bar: #15120d; /* checkout bar */
+  --pv-cta-disabled: #221c16; /* checkout CTA with nothing selected */
 
   /* shadcn/ui semantic variables */
   --background: var(--pv-page);
@@ -36,7 +61,7 @@
   --popover: var(--pv-card);
   --popover-foreground: var(--pv-text);
   --primary: var(--pv-gold);
-  --primary-foreground: var(--pv-page);
+  --primary-foreground: var(--pv-on-gold);
   --secondary: var(--pv-raised);
   --secondary-foreground: var(--pv-text);
   --muted: var(--pv-raised);
@@ -53,6 +78,7 @@
   --pv-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --pv-press-duration: 160ms;
   --pv-color-duration: 200ms;
+  --pv-twinkle-duration: 1.6s;
 }
 
 @theme inline {
@@ -85,14 +111,40 @@
   --color-success: var(--pv-green);
   --color-danger: var(--pv-red);
   --color-urgency: var(--pv-orange);
+  --color-gold-text: var(--pv-gold-text);
+  --color-on-gold: var(--pv-on-gold);
+  --color-text-secondary: var(--pv-text-secondary);
+  --color-hero: var(--pv-hero);
+  --color-curtain: var(--pv-curtain);
+  --color-stub: var(--pv-stub);
+  --color-stub-selected: var(--pv-stub-selected);
+  --color-stub-soldout: var(--pv-stub-soldout);
+  --color-text-soldout: var(--pv-text-soldout);
+  --color-bar: var(--pv-bar);
+  --color-cta-disabled: var(--pv-cta-disabled);
 
   --ease-out-snap: var(--pv-ease-out);
 
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  /* Radii (DESIGN.md "Shapes"): 12px controls (default), 14px CTA, round pills. */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-xl: 14px;
+  --radius-2xl: 20px;
+
+  /* The one ambient animation: marquee bulbs (two alternating groups, offset by half a cycle). */
+  --animate-twinkle: pv-twinkle var(--pv-twinkle-duration) ease-in-out infinite;
+
+  @keyframes pv-twinkle {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
 }
 
 @layer base {
@@ -116,5 +168,9 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Bulbs stay steady and fully lit. */
+  .animate-twinkle {
+    animation: none !important;
   }
 }

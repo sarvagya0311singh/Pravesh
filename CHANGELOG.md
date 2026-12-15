@@ -5,6 +5,15 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-15 · Account B · main (3)
+
+DESIGN.md design system.
+- New `DESIGN.md` at the repo root, in the impeccable DESIGN.md format (YAML token frontmatter + canonical sections). It covers: the direction ("The Cinema Lobby at Night", with the poster as the one loud element), colour tokens with contrast ratios, typography (Playfair for poster and event titles, Instrument Sans for UI, a full type scale), spacing, radii, borders, flat elevation (only the bulb and title glows), motion, signature components with measurements and states (event hero with marquee bulbs, date stub, ticket stub, checkout bar, buttons, chips, inputs), area guidance (buyer, organiser dashboard, scanner), content rules (₹ Indian grouping, IST, exact CTAs, errors) and do's and don'ts.
+- `frontend/src/index.css`: red changed from `#e5604f` to `#f28b82`. New tokens for secondary text, gold text, text on gold, hero backdrop, curtain, ticket-stub states, sold-out text, checkout bar and disabled CTA, all exposed as Tailwind colours. `--primary-foreground` is now text-on-gold. The radii are now explicit (4/8/10/12/14/20px). Tailwind's `hover:` is redefined to apply only under `(hover: hover) and (pointer: fine)`. A `--pv-twinkle-duration` token, the `pv-twinkle` keyframes and an `animate-twinkle` utility were added, and the utility is turned off for reduced motion.
+- D-018 recorded. The CLAUDE.md file map entry for DESIGN.md is updated.
+- Verified: `make lint` and `make test` pass. The built CSS has the hover guard, and the twinkle keyframes are generated when the class is used.
+- Files: `DESIGN.md`, `frontend/src/index.css`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `CHANGELOG.md`, `CLAUDE.md`.
+
 ## 2026-12-15 · Account B · main (2)
 
 Configurable dev ports. Another app on this machine already uses 5173.

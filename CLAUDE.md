@@ -40,4 +40,4 @@ The files in this repo are the only shared memory, so reading and updating them 
 | `docs/DECISIONS.md` | Numbered log of decisions and why (the "history" view) | Any decision is made |
 | `docs/PROGRESS.md` | Current status, next steps, blockers, open questions | Every session |
 | `CHANGELOG.md` | What each session changed, newest first | Every session |
-| `DESIGN.md` | Visual design system (created with `impeccable init` once the frontend exists) | Any design decision |
+| `DESIGN.md` | Visual design system: tokens, components, motion, content rules (read before any UI work) | Any design decision |

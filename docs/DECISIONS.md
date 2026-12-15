@@ -85,3 +85,8 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 **D-017: Two development machines** · 2026-12-14 · Accepted
 - Decision: the project is developed on Windows (WSL2 Ubuntu) and macOS. GitHub is the sync point: always pull before starting and push before switching machines. Tool versions are pinned in the repo (`.nvmrc`, `.python-version`, `uv.lock`, `package-lock.json`); `.env` and local database data are per machine (rebuilt with migrations and, later, a seed script).
 - Why: both machines must behave the same; pinned versions and LF line endings avoid "works on my machine" problems.
+
+**D-018: DESIGN.md is the design system; one red; full token set** · 2026-12-15 · Accepted
+- Decision: `DESIGN.md` (repo root) is the single source of truth for the look of Pravesh and expands D-013 with exact tokens, a type scale, spacing, radii, motion, signature components (event hero, date stub, ticket stub, checkout bar), area guidance and content rules. `frontend/src/index.css` must match it exactly; both change in the same commit. There is one red, `#F28B82`, used both as text on dark and as a fill with dark text (scanner); the earlier `#E5604F` is retired. New tokens: secondary text `#C9BFAE`, gold text `#E6C27A`, text on gold `#1A1408`, hero backdrop `#1A120A`, velvet curtain `#3A0F14` (decoration only), plus ticket-stub and checkout-bar surfaces. Tailwind's `hover:` variant only applies under `(hover: hover) and (pointer: fine)`.
+- Why: both Claude accounts need one written reference so screens stay consistent; `#F28B82` reads better as small text on the dark surfaces (7.4–8.1:1) and still works as a fill, so a second red isn't needed.
+- Refines D-013 (D-013 did not fix a red hex; nothing in it changes).
