@@ -5,6 +5,16 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-15 · Account B · main (2)
+
+Configurable dev ports. Another app on this machine already uses 5173.
+- `.env.example`: new `FRONTEND_PORT=5180` and `API_PORT=8000`. `CORS_ORIGINS` is now `http://localhost:5180`, and so is the backend default in `app/core/config.py`.
+- `frontend/vite.config.ts`: loads the repo-root `.env` with `loadEnv`. Dev server port comes from `FRONTEND_PORT` (default 5180, `strictPort` kept). The `/api` proxy target uses `API_PORT` (default 8000). `VITE_API_PROXY_TARGET` is removed.
+- `Makefile`: `-include .env` plus `?=` defaults (portable GNU make syntax that also works with macOS make 3.81). `make backend` runs uvicorn on `$(API_PORT)`. `make frontend` passes both ports to Vite. One-off override: `make frontend FRONTEND_PORT=5190`.
+- README: new URL and a "Changing ports" section. ARCHITECTURE.md ports line updated.
+- Verified: lint and tests pass. The health page and `/api/health` via the proxy on 5180 return 200. The override run (Vite on 5190, API on 8010) also returns 200.
+- Files: `.env.example`, `Makefile`, `backend/app/core/config.py`, `frontend/vite.config.ts`, `README.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`.
+
 ## 2026-12-15 · Account B · main
 
 Milestone 1: project setup (two commits).

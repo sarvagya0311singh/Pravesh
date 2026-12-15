@@ -42,12 +42,25 @@ make migrate              # apply database migrations
 
 ```bash
 make backend    # API on http://localhost:8000  (docs: http://localhost:8000/docs)
-make frontend   # web app on http://localhost:5173
+make frontend   # web app on http://localhost:5180
 make worker     # background job worker (optional for now)
 ```
 
-Open http://localhost:5173. The page shows whether the API, database and Redis are up.
+Open http://localhost:5180. The page shows whether the API, database and Redis are up.
 You can also check the API directly: `curl localhost:8000/api/health`.
+
+### Changing ports
+
+If another project already uses one of these ports, change it in your `.env`:
+
+| Setting | Default | Used by |
+|---|---|---|
+| `FRONTEND_PORT` | 5180 | `make frontend` (Vite dev server) |
+| `API_PORT` | 8000 | `make backend`, and the Vite `/api` proxy target |
+| `POSTGRES_PORT` | 5432 | docker compose (then also update `DATABASE_URL`) |
+| `REDIS_PORT` | 6379 | docker compose (then also update `REDIS_URL`) |
+
+If you change `FRONTEND_PORT`, update `CORS_ORIGINS` to match. For a one-off run, put the value on the command line: `make frontend FRONTEND_PORT=5190`.
 
 ### 4. Tests and linters
 

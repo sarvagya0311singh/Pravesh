@@ -81,11 +81,11 @@ backend/            uv project (Python 3.14)
   tests/            pytest + pytest-asyncio + httpx (against real docker Postgres/Redis)
 frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, TanStack Query, React Router 8
   src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
-  vite.config.ts    dev proxy /api -> http://localhost:8000, Vitest config
+  vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), Vitest config
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
 ```
 
-Local ports: API 8000, web 5173, Postgres 5432, Redis 6379 (all bound to localhost).
+Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRONTEND_PORT`), Postgres 5432, Redis 6379 (all bound to localhost).
 
 ## To be designed next
 

@@ -12,6 +12,7 @@ Last updated: 2026-12-15
 - Stack and architecture chosen (D-002, D-003). Checkout and hold design agreed (D-014, D-015, D-016).
 - Visual direction agreed (D-013). Working on `main` (D-012). Two-machine setup (D-017).
 - Milestone 1: monorepo skeleton (backend, frontend, docker-compose, Makefile, CI, README). `/api/health` checks Postgres and Redis, and the frontend health page shows the result.
+- Dev ports are configurable through `.env`: frontend 5180 (`FRONTEND_PORT`), API 8000 (`API_PORT`).
 
 ## Next steps (in order)
 
@@ -38,6 +39,7 @@ Last updated: 2026-12-15
 - What should the two Claude accounts be called in the changelog? (Currently "Account A" and "Account B".)
 - TypeScript is pinned to 6.0 because typescript-eslint doesn't support TS 7 yet. Upgrade when it does.
 - Not yet checked on macOS: run the README quickstart on the Mac once.
+- Existing local `.env` files need the new port lines (`FRONTEND_PORT`, `API_PORT`, `CORS_ORIGINS=http://localhost:5180`); compare with `.env.example`.
 
 ## Blockers
 

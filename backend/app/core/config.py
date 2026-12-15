@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # Comma-separated list of allowed browser origins (the Vite dev server by default).
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5180"
 
     @property
     def cors_origin_list(self) -> list[str]:
