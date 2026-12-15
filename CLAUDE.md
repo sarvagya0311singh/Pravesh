@@ -24,7 +24,7 @@ The files in this repo are the only shared memory, so reading and updating them 
 
 - Never silently contradict an **Accepted** decision. To change one, add a new decision that supersedes it and say why.
 - Only one account works on a given branch at a time. Always pull before starting and push before stopping.
-- One feature per branch. The user reviews the diff before merging.
+- Work on `main`. One commit per feature with a clear message. The user and the planning chat review each pushed commit.
 - Write tests first for the risky parts: overselling, hold expiry, webhook signature and idempotency, duplicate check-in.
 - Secrets only in `.env` (never committed). Razorpay in test mode only.
 - No destructive commands (deleting files or data, force-push, dropping tables) without asking the user.

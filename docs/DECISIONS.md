@@ -48,6 +48,40 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - Decision: both accounts use the same skills (impeccable, emil-design-eng, animate, improve-animations, find-animation-opportunities, review-animations) and the same workflow, with `DESIGN.md` as the design source of truth (created with `impeccable init`).
 
 **D-011: Brain/builder workflow between the two accounts** · 2026-12-13 · Accepted
-- Decision: Account A (claude.ai web chat) is the "brain": it plans, writes standalone prompts and reviews code by reading the GitHub repo. Account B (Claude Code) is the "builder": it runs each prompt on a feature branch, updates `CHANGELOG.md` and `docs/PROGRESS.md`, and pushes. The user reviews and merges.
+- Decision: Account A (claude.ai web chat) is the "brain": it plans, writes standalone prompts and reviews code by reading the GitHub repo. Account B (Claude Code) is the "builder": it runs each prompt on `main`, updates `CHANGELOG.md` and `docs/PROGRESS.md`, and pushes. The user and Account A review each pushed commit.
 - Why: splits planning and building across accounts, and the brain always reviews the real code rather than relying on memory.
+- Note: refined by D-012 (originally the builder used a feature branch and the user merged; now the builder works on `main`).
 - Alternatives: task files in `docs/tasks/` with written reports (rejected: the user wants no extra files; `CHANGELOG.md` and `PROGRESS.md` already carry the results).
+
+**D-012: Work directly on `main` for now** · 2026-12-14 · Accepted
+- Decision: the builder works directly on `main`, with one commit per feature and a clear commit message. The user and Account A (the planning chat) review each pushed commit. Feature branches may come back later.
+- Why: for a single builder, branches and merges add steps without adding safety. Reviewing each pushed commit gives the same check with less overhead.
+- Refines D-011 (which said the builder works on a feature branch and the user merges).
+
+**D-013: Visual direction: premium dark "cinema lobby" with a Marquee gold accent** · 2026-12-14 · Accepted
+- Decision:
+  - Colours: page `#0E0D0B`, cards `#1A1815`, text `#F3EEE4`, muted text `#A39C8E`, gold accent `#D4A853` (bulb highlight `#F6D58A`).
+  - Gold only for main actions, prices and selection. Red only for errors / sold out / already used; green for valid / success; orange `#F2A65A` for urgency such as "only 12 left".
+  - Fonts: Playfair Display for poster and event titles, Instrument Sans for the interface.
+  - Signature elements: twinkling marquee bulbs on the event hero, tear-off ticket stubs for tiers, a gold date stub, a CTA that names the action and shows the live total.
+  - Motion: buttons scale to 0.97 on press over 160ms with ease-out `cubic-bezier(0.23, 1, 0.32, 1)`; colour changes take about 200ms; only one ambient animation (the bulbs); always respect `prefers-reduced-motion`.
+- Why: it feels like walking into a cinema at night, which suits event tickets and stands out from generic white SaaS screens.
+- Note: the reference screen is a mock-up in the planning chat. The full design system goes into `DESIGN.md` after Milestone 1.
+
+**D-014: Holds live in Postgres, not Redis** · 2026-12-14 · Accepted
+- Decision: a hold is a Postgres row with `expires_at`, created in the same transaction that locks the ticket tier and checks availability, so overselling is impossible. The locked part is kept tiny and makes no network calls. Redis is used for the ARQ job queue and rate limiting. Later (Milestone 10) a Redis "fast gate" goes in front: an atomic per-tier counter that rejects sold-out requests early, while Postgres stays the source of truth. The before/after is measured with k6 for the README.
+- Why: keeping holds and inventory in one database means one transaction decides everything; holds in Redis would need two systems kept in sync, which is where overselling bugs come from.
+- Refines D-004.
+- Alternatives: holds in Redis with TTL keys (rejected: two sources of truth).
+
+**D-015: Late payments** · 2026-12-14 · Accepted
+- Decision: if a payment arrives after its hold expired: if the seats are still free, honour it and issue tickets; if not, refund automatically and email the buyer.
+- Why: the buyer paid in good faith; never keep money without giving a ticket, and never oversell to honour a payment.
+
+**D-016: Purchase limits** · 2026-12-14 · Accepted
+- Decision: at most 4 tickets per order, and at most one active hold per buyer per event.
+- Why: stops one buyer from locking up inventory or scalping.
+
+**D-017: Two development machines** · 2026-12-14 · Accepted
+- Decision: the project is developed on Windows (WSL2 Ubuntu) and macOS. GitHub is the sync point: always pull before starting and push before switching machines. Tool versions are pinned in the repo (`.nvmrc`, `.python-version`, `uv.lock`, `package-lock.json`); `.env` and local database data are per machine (rebuilt with migrations and, later, a seed script).
+- Why: both machines must behave the same; pinned versions and LF line endings avoid "works on my machine" problems.
