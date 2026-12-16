@@ -5,6 +5,91 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (8)
+
+Milestone 9: organiser dashboard, refunds, CSV export and admin (two commits: backend, then web).
+- **Decisions:** recorded D-058 (D-057 approved), D-059 (the dashboard), D-060 (attendees and CSV), D-061 (organiser refunds), D-062 (cancelling refunds everyone) and D-063 (minimal admin) from the planning chat. D-064 records the builder's choices (for review). Razorpay's refund docs were checked: the idempotency header, the refund states, the `refund.processed` and `refund.failed` webhooks, and that a finished refund can't be re-run with the same key.
+- **Backend:**
+  - New `dashboard` module:
+    - `/api/organiser/overview`;
+    - `/events/{id}/dashboard` and `/attendees`;
+    - `/exports/attendees.csv` and `/orders.csv` (streamed in batches of 500, with a BOM, the event's time zone and rupees; formula cells escaped; 10 an hour; logged in the new `export_logs` table).
+  - New `admin` module: `/api/admin/users` (search, suspend and reactivate), `/events` and `/attention`.
+  - Read-only `reports.py` files in booking, events, payments and notify, plus `tickets/attendees.py` and `identity/admin.py` (search with escaped LIKE; suspend deletes sessions, and you can't suspend yourself).
+  - `payments/refunds.py`:
+    - `refund_order` in one transaction: lock; paid only; `refund_pending`; void the tickets (`organiser_refund`); seats back before the start; promo back only if counted; notice queued;
+    - `retry_refund`;
+    - the event-cancel hooks: every paid order refunded, then one job per payment after the commit.
+  - Payments service:
+    - `refund.processed` and `refund.failed` webhooks (stale refund ids ignored; idempotent);
+    - the new `refund_failed` state (the order stays `refund_pending`, and the tickets stay void);
+    - a new idempotency key per retry (`-r<n>`);
+    - the refund job also handles a refund that answers `failed`;
+    - reconcile skips failed refunds.
+  - Booking: `promo_use_counted` (set when a hold takes a promo use, cleared on release, set from the retake for late payments), plus `start_refund`, `lock_paid_orders` and `reopen_refund` in settlement.
+  - Events: `inventory.unsell_seats`, and `hooks.after_event_cancelled` (post-commit hooks; cancel runs them).
+  - Notify: refund wording for `organiser_refund` (with the organiser's reason) and `event_cancelled_refund`.
+  - Migration `b13ae5753804`:
+    - the new columns and `export_logs`;
+    - `refund_failed` in the payment CHECK;
+    - the promo flag backfill (per promo, never more marked orders than `used_count`).
+
+    It round-trips, and `alembic check` is clean.
+  - Tests: 53 new (300 in total), written before the code:
+    - **a double-clicked refund refunds once**;
+    - only paid orders;
+    - tickets voided at once;
+    - seats back before the start, not after;
+    - the promo use back only when it was counted;
+    - the notice with the reason;
+    - the job sends the idempotency header; `refund.processed` is recorded once, and also settles the order when it arrives before the job finishes;
+    - a failed refund never revalidates tickets, and a late `payment.captured` doesn't reopen it;
+    - retry with a new key; a failure for an older refund is ignored;
+    - cancel refunds everyone exactly once;
+    - who may refund;
+    - dashboard numbers against a mixed scenario (tiers, money, statuses), and sales per day bucketed in the event's time zone;
+    - the overview;
+    - attendee search, filters and pages;
+    - CSV BOM, time zone, rupees, formula escaping, the log and the rate limit;
+    - admin search, suspend (sessions gone), no self-suspend, events, needs attention.
+    - Deliberately breaking 17 safeguards: every one makes a test fail. The one that first survived (payments held for review counted in gross) now has a test.
+- **Web:**
+  - `/organiser/events/:id/dashboard`:
+    - the failed-refund warning with "Retry refund";
+    - Tickets and Money figures (₹ with Indian grouping), the Tiers table;
+    - the Sales over time bar chart (Chart Gold, a tooltip on hover or focus, "Show as table");
+    - Orders by status and refund progress;
+    - Recent orders with the Refund dialog;
+    - live Check-in every 10 seconds.
+  - `/organiser/events/:id/attendees`: search, tier and status filters, pages of 50, Attendees CSV and Orders CSV links, and Refund per row.
+  - The Refund dialog: a required reason (counter out of 200), the consequences (tickets voided; seats back on sale or not, after the start; email; 5 to 7 days), and a "Refund ₹N" button disabled until there is a reason.
+  - `/admin`: Needs attention, Users (suspend behind a confirm, reactivate; your own row says "You"), All events. An Admin link in the header for admins; non-admins see "This page is for admins".
+  - Events list: sold / capacity, net revenue, a Dashboard link, and the upcoming-totals strip.
+  - Event editor: a Dashboard button, and the cancel confirmation now says everyone who paid gets a full refund.
+  - Buyer ticket view and scanner wording for `organiser_refund`.
+  - Tests: 10 new (137 in total):
+    - the dialog needs a reason and shows the right consequences before and after the start;
+    - the failed-refund warning and retry;
+    - the CSV export links;
+    - ₹ formatting on the dashboard and the overview;
+    - check-in refreshes every 10 seconds;
+    - attendee search goes to the server;
+    - admin suspend and the non-admin message.
+    - Breaking each of 7 web safeguards makes a test fail.
+  - Checked in a real browser on a throwaway event in the dev app:
+    - the overview, dashboard, chart tooltip, refund dialog and refund;
+    - the failed-refund warning and retry;
+    - attendees with search, and a CSV download (BOM present);
+    - the cancel confirmation;
+    - the admin page.
+
+    Fixed what that showed: column spacing, the single-day chart label, row padding, and a short order ref column in the CSVs.
+- **Docs:** DECISIONS (D-058 to D-064), ARCHITECTURE (Milestone 9: modules, endpoints, refund flow), DESIGN.md (Chart Gold, dashboard sections, refund dialog, attendees, admin), README (refund webhooks, section 10), PROGRESS.
+- **No new `.env` lines.**
+- Files: `backend/app/modules/{dashboard,admin}/`, `backend/app/modules/payments/{refunds,reports,service,razorpay,models,__init__}.py`, `backend/app/modules/booking/{reports,settlement,service,models}.py`, `backend/app/modules/events/{reports,hooks,inventory,router,service}.py`, `backend/app/modules/tickets/{attendees,models}.py`, `backend/app/modules/identity/{admin,contacts,__init__}.py`, `backend/app/modules/notify/{reports,render}.py` and refund templates, `backend/app/main.py`, `backend/migrations/`, `backend/tests/test_{refunds,dashboard,admin}.py`, `backend/tests/conftest.py`; `frontend/src/lib/{dashboard,admin,checkin,tickets}.ts`, `frontend/src/components/dashboard/`, `frontend/src/pages/organiser/{EventDashboardPage,AttendeesPage,EventsListPage,EventEditorPage}.tsx`, `frontend/src/pages/admin/`, `frontend/src/components/{auth/guards,organiser/OrganiserLayout}.tsx`, `frontend/src/routes.tsx`, `frontend/src/index.css`, tests; docs.
+
+---
+
 ## 2026-12-16 · Account B · main (7)
 
 Milestone 8: check-in scanner PWA (two commits: backend, then web).

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.storage import Storage, get_storage
-from app.modules.events import images, service
+from app.modules.events import hooks, images, service
 from app.modules.events.models import Event, PromoCode, TicketTier
 from app.modules.events.schemas import (
     EventCreate,
@@ -164,7 +164,10 @@ async def publish_event(event_id: uuid.UUID, user: Organiser, db: Db, storage: S
 @router.post("/{event_id}/cancel")
 async def cancel_event(event_id: uuid.UUID, user: Organiser, db: Db, storage: Store) -> EventOut:
     event = await service.get_event(db, event_id, _actor(user), write=True)
-    return event_out(await service.cancel_event(db, event), storage)
+    out = event_out(await service.cancel_event(db, event), storage)
+    # After the commit: queue the refunds and emails the cancellation decided (D-062).
+    await hooks.run_committed_hooks(db, event_id)
+    return out
 
 
 # --- Cover -------------------------------------------------------------------------------

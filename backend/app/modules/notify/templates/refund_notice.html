@@ -3,6 +3,9 @@
 {% block content %}
 <h1 style="margin:0 0 16px 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:1.3;font-weight:600;color:#F3EEE4;">Your money is on its way back</h1>
 <p style="margin:0 0 16px 0;">{{ explanation }}</p>
+{% if note %}
+<p style="margin:0 0 16px 0;color:#A39C8E;">The organiser's reason: &ldquo;{{ note }}&rdquo;</p>
+{% endif %}
 <p style="margin:0 0 16px 0;">We've started a full refund of <span style="color:#F6D58A;font-weight:600;">{{ amount_paise|rupees }}</span> to the account you paid from. It may take a few days (usually 5 to 7 working days) to reach your bank.</p>
 <p style="margin:0;color:#A39C8E;font-size:14px;">You don't need to do anything. Order {{ order_ref }}, {{ event_title }}.</p>
 {% endblock %}

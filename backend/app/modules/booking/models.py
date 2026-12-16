@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -27,8 +28,9 @@ class OrderStatus(StrEnum):
     PAID = "paid"
     EXPIRED = "expired"  # the hold ran out; seats released
     CANCELLED = "cancelled"  # released by the buyer or because the event was cancelled
-    # Paid after the hold ended and the seats couldn't be taken again (D-044): a refund job
-    # gives the money back, then the order is refunded.
+    # Being refunded: paid after the hold ended and the seats couldn't be taken again
+    # (D-044), refunded by the organiser (D-061) or its event was cancelled (D-062). The
+    # refund job gives the money back, then the order is refunded.
     REFUND_PENDING = "refund_pending"
     REFUNDED = "refunded"
 
@@ -96,12 +98,24 @@ class Order(Base):
         ForeignKey("promo_codes.id", ondelete="SET NULL")
     )
     promo_code: Mapped[str | None] = mapped_column(String(20))  # snapshot for display
+    # Whether this order holds one counted use of its promo code right now (D-061): taken
+    # with the hold, given back on release or refund. A late payment honoured while the code
+    # was fully used never counted one (D-046), so its refund gives nothing back.
+    promo_use_counted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     currency: Mapped[str] = mapped_column(String(3), nullable=False, server_default="INR")
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
     # SHA-256 of the request, to tell "same retry" from "different request, same key".
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     razorpay_order_id: Mapped[str | None] = mapped_column(String(64))  # set by payments
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # An organiser's (or admin's) refund, or the event's cancellation (D-061, D-062).
+    refund_reason: Mapped[str | None] = mapped_column(String(200))
+    refund_requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    refund_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

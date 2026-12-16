@@ -18,7 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.modules.events.hooks import on_event_cancelled, run_cancel_hooks
+from app.modules.events.hooks import after_event_cancelled, on_event_cancelled, run_cancel_hooks
 from app.modules.events.models import Event, EventStatus, PromoCode, PromoKind, TicketTier
 from app.modules.events.public import SaleState, sale_state
 
@@ -236,6 +236,22 @@ async def sell_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -> N
             )
 
 
+async def unsell_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -> None:
+    """A refunded order's seats go back on sale before the event (D-061): sold and reserved
+    both go down, in ascending tier id order. The CHECKs keep both counters >= 0."""
+    for tier_id in sorted(quantities):
+        quantity = quantities[tier_id]
+        if quantity > 0:
+            await db.execute(
+                update(TicketTier)
+                .where(TicketTier.id == tier_id)
+                .values(
+                    sold_count=TicketTier.sold_count - quantity,
+                    reserved_count=TicketTier.reserved_count - quantity,
+                )
+            )
+
+
 async def find_promo(db: AsyncSession, event_id: uuid.UUID, code: str) -> Promo | None:
     promo = await db.scalar(
         select(PromoCode)
@@ -312,6 +328,7 @@ __all__ = [
     "EventStatus",
     "Promo",
     "Reserved",
+    "after_event_cancelled",
     "checkout_event",
     "event_briefs",
     "event_details",
@@ -326,4 +343,5 @@ __all__ = [
     "retake_promo_use",
     "run_cancel_hooks",
     "sell_seats",
+    "unsell_seats",
 ]

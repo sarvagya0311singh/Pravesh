@@ -310,6 +310,7 @@ async def _reserve(
     order.total_paise = priced.total_paise
     order.promo_code_id = promo.id if promo else None
     order.promo_code = promo.code if promo else None
+    order.promo_use_counted = promo is not None
     order.items.extend(
         OrderItem(
             tier_id=line.tier_id,
@@ -430,6 +431,7 @@ async def _release(
     await inventory.release_promo_uses(db, uses)
     for order in pending:
         order.status = status
+        order.promo_use_counted = False
         if status == OrderStatus.CANCELLED:
             order.cancelled_at = now
     await db.flush()

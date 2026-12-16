@@ -4,7 +4,7 @@ Last updated: 2026-12-16
 
 ## Current phase
 
-**Milestone 8 (check-in scanner PWA): done.** Next: Milestone 9 (organiser dashboard, refunds and CSV export).
+**Milestone 9 (organiser dashboard, refunds and CSV export): done.** Next: Milestone 10 (load test, CI polish, deployment and README).
 
 ## Done
 
@@ -37,12 +37,29 @@ Last updated: 2026-12-16
   - A 12-hour-before to 6-hour-after scan window; cancelled events refused; 20 scans per 10 seconds per user. Organisers can undo; every scan is logged.
   - Door stats: checked in / total, per tier, the last 10 scans.
   - The scanner PWA (`/scan`): camera scanning (native BarcodeDetector, or the `barcode-detector` library), torch, manual code entry, full-screen results (green clears after 3 seconds, red waits for a tap), a 3-second repeat-scan cooldown, a live counter, an offline banner, and installable as "Pravesh Scanner".
+- Milestone 9: organiser dashboard, refunds, CSV export and admin (D-058 to D-064):
+  - **Event dashboard:**
+    - sold, on hold and remaining per tier;
+    - gross, refunded and net in ₹;
+    - orders by status, and a tickets-per-day bar chart in the event's time zone (with a table view);
+    - live check-in every 10 seconds;
+    - recent orders.
+
+    Every number is summed in SQL on the server. The events list shows sold / capacity and net per event, plus upcoming totals.
+  - **Attendees:** one row per ticket, with search, tier and status filters, and pages.
+  - **CSV exports** (attendees and orders): streamed, UTF-8 with a BOM, protected against formula injection, logged, and limited to 10 an hour.
+  - **Organiser refunds:**
+    - full refunds only, with a reason and a confirm step;
+    - one transaction voids the tickets, returns the seats (before the start) and the promo use (only if it was counted), and queues the email;
+    - the refund job moves the money;
+    - `refund.processed` and `refund.failed` webhooks; a failed refund shows a warning with "Retry refund".
+  - **Cancelling an event** refunds every paid order, with the "event cancelled" email.
+  - **`/admin`:** user search with suspend and reactivate (logs them out everywhere), all events, and "needs attention" (payments held for review, failed refunds, failed emails).
 - Milestone 4: public catalogue API (listing with filters, search and cursor pages; event page by slug with owner preview of drafts), the Discover page, the marquee event page with ticket stubs and the 4-ticket limit, login-and-return booking, a checkout placeholder, and `make seed` demo data (D-030 to D-033).
 
 ## Next steps (in order)
 
-1. Milestone 9: organiser dashboard, refunds and CSV export. Refunds void tickets through the existing refund path, and the check-in stats endpoint (`/api/checkin/{event}/stats`) is ready for the dashboard.
-2. Milestone 10: tests, k6 load test, CI, deployment, README.
+1. Milestone 10: k6 load test of the hold path (and the optional Redis fast gate, measured before and after), CI polish, deployment and the README.
 
 ## Milestones (draft, to be rewritten for B1)
 
@@ -54,7 +71,7 @@ Last updated: 2026-12-16
 6. Razorpay payment + webhook + order confirmation: **done 2026-12-16**
 7. QR tickets + email: **done 2026-12-16**
 8. Check-in scanner PWA: **done 2026-12-16**
-9. Organiser dashboard + refunds + CSV export
+9. Organiser dashboard + refunds + CSV export: **done 2026-12-16**
 10. Tests, k6 load test, CI, deployment, README
 
 ## Open questions
@@ -68,17 +85,20 @@ Last updated: 2026-12-16
 - Cloud storage for covers (S3-compatible) is still to do, at deployment (Milestone 10).
 - Deployment note for Milestone 10: behind the Vercel proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=...` so rate limits see the real client IP, and set `APP_ENV=production` (Secure cookie).
 - Existing local `.env` files need the new lines from `.env.example`: ports (`FRONTEND_PORT`, `API_PORT`, `CORS_ORIGINS=http://localhost:5180`) auth (`FRONTEND_URL`, `SESSION_COOKIE_SECURE`, `GOOGLE_*`) storage (`STORAGE_BACKEND`) and, optionally, holds (`HOLD_MINUTES`, default 10), Razorpay test keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), and Milestone 7's email and ticket settings (`RESEND_API_KEY`, `EMAIL_FROM`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`; all optional in development).
-- For the planning chat to review: D-057 (Milestone 8 builder choices):
-  - staff tables in the events module, and the `ticket_checkins` scan log;
-  - `notifications.to_email` for invites to people without an account;
-  - the invite rules (re-invite replaces; 20 an hour);
-  - the QR library (`barcode-detector`) and `make frontend-preview` for installing the PWA.
+- For the planning chat to review: D-064 (Milestone 9 builder choices):
+  - the new `dashboard` and `admin` modules, reading through each module's `reports.py`;
+  - a failed refund leaves the order `refund_pending`, and a retry uses a new idempotency key (`-r<n>`);
+  - the money definitions (gross excludes payments held for review; net also subtracts refunds in progress);
+  - capacity = the sum of tier quantities;
+  - exports limited to 10 an hour;
+  - Chart Gold `#BF9645`;
+  - admins can suspend other admins.
 - **Try the scanner on a real phone:** follow README "Check-in scanner", using a cloudflared quick tunnel. Temporarily add the tunnel's address to `CORS_ORIGINS` and `FRONTEND_URL`, and put them back afterwards. Only a fake camera in headless Chromium has been tested so far (it read a real ticket QR in about 0.35 seconds).
 - **Resend key (optional):** without `RESEND_API_KEY`, emails are written to `outbox/` (open the `.html` files). To send real emails, follow README "Tickets and emails". Without a verified domain, Resend's test sender only delivers to your own Resend account's address.
 - **Ticket signing key (D-053):** each development machine has its own ticket signing key (`.ticket-signing-key`), so tickets made on one machine don't verify on the other (scanning them gives "Not a valid ticket"). Production uses one key. To share a key between your machines, run `make ticket-key` and put `TICKET_SIGNING_KEY` and `TICKET_KEY_ID` in `.env` on both. This is required before deployment (Milestone 10).
 - **Try one real test payment:** create Razorpay test keys (README "Razorpay test mode"), add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env` on each machine, keep `make worker` running, and pay a hold with a test card or `success@razorpay`. Only mocked Razorpay calls are tested so far.
 - Optional: a webhook through a tunnel (cloudflared) with `RAZORPAY_WEBHOOK_SECRET`. Not needed in development: the reconcile cron confirms payments within about 2 minutes, and verify usually does it at once.
-- Later (Milestone 9): when refunding a paid order, keep D-046's edge in mind: a late payment's promo use isn't counted if the code was fully used by then.
+- **Refund webhooks (optional, with a tunnel):** if you set up a Razorpay webhook, also tick `refund.processed` and `refund.failed`. Without them, a refund is marked done from the refund call's own answer. A refund that fails later then only shows up if Razorpay tells us, so subscribe in production (Milestone 10).
 - Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, sends refunds, and sends (or writes to `outbox/`) every email.
 
 ## Blockers

@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.models import User
@@ -44,3 +44,19 @@ async def emails_for(db: AsyncSession, user_ids: Iterable[uuid.UUID]) -> dict[uu
         return {}
     rows = await db.execute(select(User.id, User.email, User.name).where(User.id.in_(wanted)))
     return {user_id: Contact(email=email, name=name) for user_id, email, name in rows}
+
+
+def _like(text: str) -> str:
+    """`text` as a case-insensitive "contains" pattern, with LIKE's wildcards escaped."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def user_ids_matching(text: str) -> Select[uuid.UUID]:
+    """A subquery of the ids of users whose name or email contains `text` (any case), for
+    other modules' searches (an organiser searching attendees). Returns SQL, not rows, so the
+    caller's search stays one query."""
+    pattern = _like(text.strip())
+    return select(User.id).where(
+        or_(User.name.ilike(pattern, escape="\\"), User.email.ilike(pattern, escape="\\"))
+    )

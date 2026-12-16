@@ -60,6 +60,14 @@ REFUND_REASONS = {
         "We received a second payment for an order you had already paid for. Your tickets "
         "are still valid; this refund is only for the extra payment."
     ),
+    # Milestone 9 (D-061, D-062): refunds decided by the organiser.
+    "organiser_refund": (
+        "The organiser refunded your order. Your tickets for it are no longer valid."
+    ),
+    "event_cancelled_refund": (
+        "The organiser cancelled this event, so we're refunding your order in full. Your "
+        "tickets for it are no longer valid."
+    ),
 }
 
 
@@ -108,6 +116,7 @@ def build(
         data["explanation"] = REFUND_REASONS.get(
             str(data.get("reason")), "We couldn't confirm your order."
         )
+        data.setdefault("note", None)  # the organiser's reason, shown as their words
     data["subject"] = _subject(kind, data)
     return EmailMessage(
         to=contact.email,

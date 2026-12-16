@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
@@ -24,14 +24,20 @@ __all__ = [
     "Locked",
     "Order",
     "OrderStatus",
+    "RefundStart",
+    "event_orders",
     "find_by_razorpay_order",
     "lock_for_settlement",
+    "lock_order",
     "lock_own_order",
+    "lock_paid_orders",
     "mark_paid",
     "mark_refund_pending",
     "mark_refunded",
     "reconcile_candidates",
+    "reopen_refund",
     "retake_and_mark_paid",
+    "start_refund",
 ]
 
 
@@ -119,7 +125,8 @@ async def retake_and_mark_paid(db: AsyncSession, locked: Locked, now: datetime) 
     await savepoint.commit()
     if order.promo_code_id is not None:
         # Already paid at the discounted price, so honoured whatever the code's state now.
-        await inventory.retake_promo_use(db, order.promo_code_id)
+        # A fully used code can't count it (D-046); a refund then gives nothing back.
+        order.promo_use_counted = await inventory.retake_promo_use(db, order.promo_code_id)
     await inventory.sell_seats(db, seats)
     order.status = OrderStatus.PAID
     order.paid_at = now
@@ -170,3 +177,86 @@ async def reconcile_candidates(
         .limit(limit)
     )
     return [(order_id, rzp_id) for order_id, rzp_id in rows if rzp_id is not None]
+
+
+# --- Refunds decided by people (Milestone 9, D-061, D-062) --------------------------------
+
+
+@dataclass(frozen=True)
+class RefundStart:
+    seats_returned: bool
+    promo_returned: bool
+
+
+async def lock_order(db: AsyncSession, order_id: uuid.UUID) -> Order | None:
+    """The order row, locked for the rest of the transaction (no event lock: for steps
+    after the money moved, which never touch seats)."""
+    return await db.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def start_refund(
+    db: AsyncSession,
+    order: Order,
+    *,
+    reason: str,
+    by: uuid.UUID | None,
+    now: datetime,
+    return_seats: bool,
+    return_promo: bool,
+) -> RefundStart:
+    """A locked, paid order starts its refund: it becomes refund_pending at once (so a second
+    request is refused), and its seats and promo use go back if asked. Seats go back by
+    lowering both counters (they were sold, so they were also reserved). The promo use goes
+    back only if this order actually counted one (D-046). The money moves later, in the
+    refund job."""
+    assert order.status == OrderStatus.PAID
+    seats = _seats(order) if return_seats else Counter()
+    if seats:
+        await inventory.unsell_seats(db, seats)
+    promo_returned = bool(return_promo and order.promo_use_counted and order.promo_code_id)
+    if promo_returned and order.promo_code_id is not None:
+        await inventory.release_promo_uses(db, {order.promo_code_id: 1})
+        order.promo_use_counted = False
+    order.status = OrderStatus.REFUND_PENDING
+    order.refund_reason = reason
+    order.refund_requested_by = by
+    order.refund_requested_at = now
+    await db.flush()
+    return RefundStart(seats_returned=bool(seats), promo_returned=promo_returned)
+
+
+async def lock_paid_orders(db: AsyncSession, event_id: uuid.UUID) -> list[Order]:
+    """Every paid order of an event, locked in id order (the event is being cancelled)."""
+    return list(
+        (
+            await db.scalars(
+                select(Order)
+                .where(Order.event_id == event_id, Order.status == OrderStatus.PAID)
+                .order_by(Order.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    )
+
+
+async def reopen_refund(db: AsyncSession, order_id: uuid.UUID) -> bool:
+    """Razorpay said a refund failed: a refunded order is refund_pending again (its money
+    isn't back). Its tickets stay void. True if the order changed."""
+    order = await lock_order(db, order_id)
+    if order is None or order.status != OrderStatus.REFUNDED:
+        return False
+    order.status = OrderStatus.REFUND_PENDING
+    await db.flush()
+    return True
+
+
+def event_orders() -> Select[uuid.UUID, uuid.UUID]:
+    """(order id, event id) of every order, as a subquery other modules can join to their own
+    rows by order id (payments sums its money per event this way)."""
+    return select(Order.id.label("order_id"), Order.event_id.label("event_id"))

@@ -11,6 +11,7 @@ colors:
   text-muted: "#A39C8E"
   gold: "#D4A853"
   gold-text: "#E6C27A"
+  chart: "#BF9645"
   bulb: "#F6D58A"
   on-gold: "#1A1408"
   red: "#F28B82"
@@ -218,6 +219,7 @@ A warm, low-saturation dark palette with one gold voice and three strictly funct
 - **Gold Text** (#E6C27A): gold used as text or outline on dark: secondary button labels, the "Add" pill, inline links. Brighter than Marquee Gold so small text stays legible.
 - **Bulb Light** (#F6D58A): the marquee bulbs, the poster title, and ticket prices. The brightest warm tone in the system.
 - **Text on Gold** (#1A1408): every label that sits on a gold fill (8.3:1 on Marquee Gold).
+- **Chart Gold** (#BF9645): data marks only (the dashboard's bars). A deeper step of Marquee Gold, so it passes the dataviz checks on Card (lightness, chroma and 3:1+ contrast); Marquee Gold is too light for a data mark there. Labels and values next to it stay in the text colours, never gold. Token `--pv-chart` (`bg-chart`).
 
 ### Neutral (surfaces and text)
 - **Lobby Black** (#0E0D0B): page background.
@@ -399,6 +401,44 @@ Mobile-first at 390px with the full cinema mood: the marquee hero, Playfair titl
 
 ### Organiser dashboard
 Desktop-first, dense and quieter. Instrument Sans does almost all the work; Playfair appears only for the event's name in a page header. Gold is rarer: the one primary action per view and selected nav items. Prices in tables are Ivory and tabular, not Bulb Light. 14px body, 13px tables with 40px rows, Card panels with hairline dividers, no hero art and no bulbs. Status uses the signal colours as small text labels with a dot (Signal Green "On sale", Urgency Orange "Almost sold out", Signal Red "Cancelled").
+
+**Event dashboard** (`/organiser/events/:id/dashboard`, Milestone 9):
+- **Header:** the event's name in Playfair, its status and date, and tabs (Dashboard, Attendees, Edit event) underlined in gold when selected; a ghost "Open scanner" button on the right.
+- **Panels** are Card with a 48px title row and a hairline under it. In order:
+  - Tickets (Sold / On hold / Remaining) and Money (Gross paid / Refunded / Net), side by side as same-size figures (18px semibold, tabular). No hero number.
+  - Tiers, a full-width table.
+  - Sales over time (two-thirds width) beside Orders by status.
+  - Recent orders beside Check-in.
+- **Sales chart:** one series, so one colour and no legend:
+  - Chart Gold bars, at most 24px wide, with a 4px rounded top and 2px gaps;
+  - below the bars, the first day, "Peak N a day" and the last day;
+  - a tooltip on hover or focus (every bar is a focusable button with a label);
+  - a "Show as table" toggle with the same numbers.
+- **Money** is always ₹ with Indian grouping, from paise the server summed.
+- **Failed refunds** are a Signal Red tinted panel (`role="alert"`) above everything else: a warning icon, "A refund didn't go through", one line per order, and a secondary "Retry refund" button.
+- **Order status labels** are a dot plus text: Paid green; Refund pending and Holding orange; Refunded, Expired and Cancelled muted; "Refund failed" red.
+
+**Refund dialog:**
+- The trigger is an outline destructive "Refund" in the row.
+- The dialog is titled "Refund order X?", with "Name gets ₹N back in full."
+- It then lists the consequences:
+  - the tickets are voided now;
+  - the seats go back on sale (or, after the start, that they don't);
+  - the buyer is emailed with your reason;
+  - the money returns in 5 to 7 working days.
+- A required "Reason (the buyer sees this)" textarea with a counter out of 200, and "Add a reason before refunding." once touched.
+- Buttons: "Keep the order" (ghost) and "Refund ₹N" (destructive), which stays disabled until there is a reason.
+
+**Attendees** (`/organiser/events/:id/attendees`):
+- A row of fields: Search (name, email or ticket code), Tier, Status, with ghost "Attendees CSV" and "Orders CSV" download links on the right.
+- One table row per ticket. Status as a dot plus text (Valid secondary, Checked in green with the time and scanner, Void red with the reason).
+- "1–50 of N tickets" with Previous and Next below.
+
+**Events list** (`/organiser`): an upcoming-totals strip (events, sold / capacity, net) above the table. The table shows Sold and Net revenue, and a gold-text "Dashboard" link per event.
+
+**Admin** (`/admin`, admins only; an "Admin" link in the header): Needs attention and Users side by side, then All events. "Suspend" is a destructive outline button behind a confirm; your own row says "You".
+
+**Cancel event** confirmation: "You can't undo this." and the consequences, with **everyone who paid gets a full refund** in bold.
 
 **Check-in staff panel** (event editor, right column, published and cancelled events): an "Email address" field with an outline "Send invite" button, a Signal Green "Invite sent to …" line, then "On the door team" (name and email, ghost "Remove" behind a confirm) and "Pending invites" (email, "Expires Wed, 23 Dec" or Signal Red "Expired: send a new invite", ghost "Cancel invite"). A ghost "Open scanner" button sits beside "Preview" in the header of published events.
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.core.config import get_settings
 from app.core.db import Base
 from app.modules.booking import models as booking_models  # noqa: F401
+from app.modules.dashboard import models as dashboard_models  # noqa: F401
 
 # Import each module's models here as they are added, so autogenerate can see them.
 from app.modules.events import models as events_models  # noqa: F401

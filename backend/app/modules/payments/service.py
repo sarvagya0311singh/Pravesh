@@ -28,12 +28,12 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +44,7 @@ from app.modules.booking import settlement
 from app.modules.booking.settlement import OrderStatus
 from app.modules.events import inventory
 from app.modules.payments import razorpay
-from app.modules.payments.models import Payment, PaymentStatus, WebhookEvent
+from app.modules.payments.models import Payment, PaymentStatus, RefundReason, WebhookEvent
 from app.modules.payments.razorpay import PaymentsNotSetUp, RazorpayPayment
 from app.modules.payments.schemas import PayOut, Prefill, VerifyIn, VerifyOut
 
@@ -55,6 +55,9 @@ RECONCILE_MIN_AGE = timedelta(minutes=2)  # D-041: give the webhook a head start
 RECONCILE_ENDED_WITHIN = timedelta(minutes=60)
 RECONCILE_BATCH = 50
 PAYMENT_EVENTS = frozenset({"payment.captured", "order.paid", "payment.failed"})
+# Razorpay's refund webhooks (D-061). refund.created and refund.speed_changed tell us
+# nothing we act on.
+REFUND_EVENTS = frozenset({"refund.processed", "refund.failed"})
 
 COULD_NOT_VERIFY = "We couldn't verify this payment."
 
@@ -88,7 +91,7 @@ def _status(value: str) -> PaymentStatus:
 def _merge_status(current: PaymentStatus, new: PaymentStatus) -> PaymentStatus:
     """Webhooks arrive in any order: once captured (or refunded) a payment never goes back
     to authorized or failed."""
-    if current == PaymentStatus.REFUNDED:
+    if current in (PaymentStatus.REFUNDED, PaymentStatus.REFUND_FAILED):
         return current
     if current == PaymentStatus.CAPTURED and new != PaymentStatus.REFUNDED:
         return current
@@ -126,22 +129,37 @@ def paid_order(order: settlement.Order) -> tickets.PaidOrder:
     )
 
 
-async def _queue_refund_notice(
-    db: AsyncSession, order: settlement.Order, payment: Payment, reason: str
+def order_ref(order_id: uuid.UUID) -> str:
+    """The short order reference buyers see ("Order 3F9A1C2B")."""
+    return str(order_id).split("-")[-1][-8:].upper()
+
+
+async def queue_refund_notice(
+    db: AsyncSession,
+    order: settlement.Order,
+    payment_id: uuid.UUID,
+    amount_paise: int,
+    reason: str,
+    *,
+    note: str | None = None,
 ) -> None:
-    """The refund email (D-051), queued with the refund decision."""
+    """The refund email (D-051), queued with the refund decision. `reason` picks the wording
+    (notify.render.REFUND_REASONS); `note` is the organiser's own words (D-061)."""
     brief = (await inventory.event_briefs(db, {order.event_id})).get(order.event_id)
+    payload: dict[str, object] = {
+        "event_title": brief.title if brief else "your event",
+        "amount_paise": amount_paise,
+        "order_ref": order_ref(order.id),
+        "reason": reason,
+    }
+    if note:
+        payload["note"] = note
     await notify.queue(
         db,
         notify.NotificationKind.REFUND_NOTICE,
         user_id=order.user_id,
-        ref_id=payment.id,
-        payload={
-            "event_title": brief.title if brief else "your event",
-            "amount_paise": payment.amount_paise,
-            "order_ref": str(order.id).split("-")[-1][-8:].upper(),
-            "reason": reason,
-        },
+        ref_id=payment_id,
+        payload=payload,
     )
 
 
@@ -189,7 +207,7 @@ async def apply_payment(db: AsyncSession, p: RazorpayPayment, *, now: datetime) 
 
     if p.status != PaymentStatus.CAPTURED:
         return Applied(Outcome.RECORDED)
-    if previous in (PaymentStatus.CAPTURED, PaymentStatus.REFUNDED):
+    if previous in (PaymentStatus.CAPTURED, PaymentStatus.REFUNDED, PaymentStatus.REFUND_FAILED):
         return Applied(Outcome.ALREADY)
 
     problem = _mismatch(order, p)
@@ -217,22 +235,23 @@ async def apply_payment(db: AsyncSession, p: RazorpayPayment, *, now: datetime) 
             return Applied(Outcome.PAID)
         await settlement.mark_refund_pending(db, order)
         reason = (
-            "seats_gone"
+            RefundReason.SEATS_GONE
             if locked.event_status == inventory.EventStatus.PUBLISHED
-            else "event_cancelled"
+            else RefundReason.EVENT_CANCELLED
         )
         logger.info("late payment %s: %s, refunding order %s", p.id, reason, order.id)
     else:
         # Paid already (or being refunded) by another payment: this one is extra. The
         # order (and its tickets) stay as they are.
-        reason = "extra_payment"
+        reason = RefundReason.EXTRA_PAYMENT
         logger.warning(
             "extra payment %s for order %s (%s): refunding", p.id, order.id, order.status
         )
 
     row.refund_requested_at = now
+    row.refund_reason = reason
     await db.flush()
-    await _queue_refund_notice(db, order, row, reason)
+    await queue_refund_notice(db, order, row.id, row.amount_paise, reason)
     return Applied(Outcome.REFUND, refund_payment_id=row.id)
 
 
@@ -259,41 +278,150 @@ async def _after_commit(db: AsyncSession, applied: Applied | None) -> None:
         await enqueue_refund(applied.refund_payment_id)
 
 
+def refund_key(payment_id: uuid.UUID, attempt: int) -> str:
+    """The X-Refund-Idempotency key. The first attempt keeps Milestone 6's key; each retry
+    after a failed refund gets its own (Razorpay won't re-run a request whose refund already
+    reached a final state)."""
+    base = f"pravesh-refund-{payment_id}"
+    return base if attempt == 0 else f"{base}-r{attempt}"
+
+
+async def _settle_refunded(
+    db: AsyncSession, row: Payment, refund_id: str, refund_status: str, now: datetime
+) -> bool:
+    """Razorpay accepted (or processed) the refund: the payment is refunded, and a
+    refund_pending order becomes refunded with its tickets void (D-048). Call with the order
+    row locked first, then the payment row (the lock order apply_payment uses). True if the
+    order changed."""
+    row.status = PaymentStatus.REFUNDED
+    row.refund_id = refund_id
+    row.refund_status = refund_status
+    row.refunded_at = now
+    if refund_status == "processed":
+        row.refund_processed_at = now
+    order_changed = await settlement.mark_refunded(db, row.order_id)
+    if order_changed:  # a refunded order's tickets are never valid (D-048)
+        await tickets.void_order_tickets(db, row.order_id, reason=tickets.VoidReason.REFUNDED)
+    await db.flush()
+    return order_changed
+
+
+async def _lock_payment(db: AsyncSession, payment_id: uuid.UUID) -> Payment | None:
+    return await db.scalar(
+        select(Payment)
+        .where(Payment.id == payment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def refund(db: AsyncSession, payment_id: uuid.UUID) -> bool:
     """Give a payment's money back in full through Razorpay, then mark the payment (and a
     refund_pending order) refunded. Safe to run twice: Razorpay's refund idempotency header
-    returns the same refund, and a refunded payment is skipped. True if it refunded now."""
-    row = await db.get(Payment, payment_id)
-    if row is None or row.refunded_at is not None or row.refund_requested_at is None:
+    returns the same refund, and a refunded payment is skipped. A failed refund waits for a
+    person to retry it (D-061). True if it refunded now."""
+    row = await db.get(Payment, payment_id, populate_existing=True)
+    if (
+        row is None
+        or row.refunded_at is not None
+        or row.refund_requested_at is None
+        or row.status == PaymentStatus.REFUND_FAILED
+    ):
         await db.rollback()
         return False
     rzp_payment_id, order_id = row.razorpay_payment_id, row.order_id
+    key = refund_key(payment_id, row.refund_attempts)
+    reason = row.refund_reason or "refund"
     await db.commit()  # no transaction stays open during the network call
 
-    refund_id = await razorpay.refund_in_full(
+    result = await razorpay.refund_in_full(
         rzp_payment_id,
-        idempotency_key=f"pravesh-refund-{payment_id}",
-        notes={"order_id": str(order_id), "reason": "seats_unavailable_or_extra_payment"},
+        idempotency_key=key,
+        notes={"order_id": str(order_id), "reason": reason},
     )
 
     # Lock order: the order row, then its payment (as apply_payment does).
-    order_changed = await settlement.mark_refunded(db, order_id)
-    if order_changed:  # a refunded order's tickets are never valid (D-048)
-        await tickets.void_order_tickets(db, order_id, reason=tickets.VoidReason.REFUNDED)
-    await db.execute(
-        update(Payment)
-        .where(Payment.id == payment_id, Payment.refunded_at.is_(None))
-        .values(status=PaymentStatus.REFUNDED, refund_id=refund_id, refunded_at=func.now())
-    )
+    await settlement.lock_order(db, order_id)
+    row = await _lock_payment(db, payment_id)
+    if row is None or row.refunded_at is not None or row.status == PaymentStatus.REFUND_FAILED:
+        # A refund webhook got here first (processed or failed): it already decided.
+        await db.commit()
+        return False
+    if result.status == "failed":
+        await _mark_refund_failed(db, row, result.id, now=datetime.now(UTC))
+        await db.commit()
+        return False
+    order_changed = await _settle_refunded(db, row, result.id, result.status, datetime.now(UTC))
     await db.commit()
     logger.info(
-        "payment %s refunded (%s); order %s refunded: %s",
+        "payment %s refunded (%s, %s); order %s refunded: %s",
         payment_id,
-        refund_id,
+        result.id,
+        result.status,
         order_id,
         order_changed,
     )
     return True
+
+
+async def _mark_refund_failed(
+    db: AsyncSession, row: Payment, refund_id: str, *, now: datetime
+) -> None:
+    """The refund failed: the payment says so, a refunded order is refund_pending again, and
+    the tickets stay void. Nothing retries it by itself; the dashboard offers "Retry refund"."""
+    row.status = PaymentStatus.REFUND_FAILED
+    row.refund_id = refund_id
+    row.refund_status = "failed"
+    row.refund_failed_at = now
+    row.refunded_at = None
+    await settlement.reopen_refund(db, row.order_id)
+    await db.flush()
+    logger.error("refund %s of payment %s FAILED; needs a retry", refund_id, row.id)
+
+
+async def apply_refund_event(
+    db: AsyncSession, event_type: str, entity: dict[str, object], *, now: datetime
+) -> Outcome:
+    """refund.processed / refund.failed (D-061), in the webhook's transaction. Only the
+    payment's current refund counts: an event for an older refund id is ignored, and a state
+    already recorded changes nothing (Razorpay may send an event more than once)."""
+    refund_id = str(entity["id"])
+    rzp_payment_id = str(entity["payment_id"])
+    found = (
+        await db.execute(
+            select(Payment.id, Payment.order_id).where(
+                Payment.razorpay_payment_id == rzp_payment_id
+            )
+        )
+    ).first()
+    if not found:
+        logger.info("refund %s is for an unknown payment; ignored", refund_id)
+        return Outcome.IGNORED
+    payment_id, order_id = found
+    await settlement.lock_order(db, order_id)
+    row = await _lock_payment(db, payment_id)
+    assert row is not None
+    if row.refund_requested_at is None or (row.refund_id not in (None, refund_id)):
+        logger.info("refund %s isn't payment %s's current refund; ignored", refund_id, row.id)
+        return Outcome.IGNORED
+
+    if event_type == "refund.failed":
+        if row.status == PaymentStatus.REFUND_FAILED:
+            return Outcome.ALREADY
+        await _mark_refund_failed(db, row, refund_id, now=now)
+        return Outcome.RECORDED
+
+    if row.status == PaymentStatus.REFUND_FAILED:
+        return Outcome.IGNORED  # failed is final for this refund id
+    if row.refund_status == "processed":
+        return Outcome.ALREADY
+    if row.refunded_at is None:  # the webhook overtook the job's own bookkeeping
+        await _settle_refunded(db, row, refund_id, "processed", now)
+    else:
+        row.refund_status = "processed"
+        row.refund_processed_at = now
+        await db.flush()
+    return Outcome.RECORDED
 
 
 # --- Webhook ------------------------------------------------------------------------------
@@ -326,7 +454,17 @@ async def handle_webhook(
         return Outcome.DUPLICATE
 
     applied: Applied | None = None
-    if event_type in PAYMENT_EVENTS:
+    outcome = Outcome.IGNORED
+    if event_type in REFUND_EVENTS:
+        try:
+            refund_entity = payload["payload"]["refund"]["entity"]
+            if not isinstance(refund_entity, dict) or not refund_entity.get("payment_id"):
+                raise TypeError
+            outcome = await apply_refund_event(db, event_type, refund_entity, now=now)
+        except KeyError, TypeError:
+            await db.rollback()
+            raise BadRequestError("Unreadable webhook body.") from None
+    elif event_type in PAYMENT_EVENTS:
         try:
             entity = payload["payload"]["payment"]["entity"]
             payment = RazorpayPayment.from_entity(entity)
@@ -340,7 +478,7 @@ async def handle_webhook(
     )
     await db.commit()
     await _after_commit(db, applied)
-    return applied.outcome if applied else Outcome.IGNORED
+    return applied.outcome if applied else outcome
 
 
 # --- Verify (after Checkout) --------------------------------------------------------------
@@ -414,6 +552,7 @@ async def reconcile(db: AsyncSession, *, now: datetime) -> int:
                     Payment.refund_requested_at.is_not(None),
                     Payment.refund_requested_at <= now - RECONCILE_MIN_AGE,
                     Payment.refunded_at.is_(None),
+                    Payment.status != PaymentStatus.REFUND_FAILED,  # waits for a person
                 )
             )
         ).all()

@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 8** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA). Last updated 2026-12-16.
+Status: **Milestone 9** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-16.
 
 ## Tech stack
 
@@ -51,6 +51,10 @@ One FastAPI app split into modules. Modules call each other only through public 
 | `payments` | Razorpay orders, payments, the webhook, verification, reconciliation and refunds (D-041 to D-046) |
 | `tickets` | Tickets (one per paid seat), signed QR tokens, voiding; check-in, undo, the scan log and door stats (D-048, D-049, D-055) |
 | `notify` | The email outbox: queued in the business transaction, sent by the worker with retries (D-050, D-051) |
+| `dashboard` | The organiser dashboard, overview, attendee list and CSV exports, and the `export_logs` table (D-059, D-060, D-064). Reads other modules only through their `reports.py` |
+| `admin` | `/api/admin`: user search and suspend, all events, "needs attention" (D-063). No tables |
+
+Read-only reporting goes through a public `reports.py` in each owning module (`booking`, `events`, `payments`, `notify`), plus `tickets/attendees.py` and `identity/admin.py`. These are SQL aggregates and pages; the browser never adds numbers up (D-059).
 
 ## Identity module (Milestone 2)
 
@@ -199,6 +203,28 @@ Settings: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`
 
 Worker: `reconcile_payments` runs every 2 minutes, and `refund_payment` is queued with job id `refund:<payment id>`.
 
+### Refunds (Milestone 9, D-061, D-062, D-064)
+
+`payments/refunds.py`:
+- `refund_order` (organiser or admin, with a reason of at most 200 characters), in one transaction:
+  - lock the order and its payment;
+  - only `paid` orders are accepted, so a second click gets 409;
+  - `booking.settlement.start_refund` moves the order to `refund_pending`, returns the seats (`events.inventory.unsell_seats`) if the event hasn't started, and returns the promo use only if `promo_use_counted`;
+  - the tickets are voided with `organiser_refund`;
+  - the payment gets `refund_reason` and `refund_requested_at`;
+  - the refund notice (with the organiser's reason) is queued.
+
+  After the commit, the existing `refund_payment` job is queued.
+- `retry_refund`: a `refund_failed` payment goes back to `captured`, with `refund_attempts + 1`, and is queued again. That attempt's idempotency key is `pravesh-refund-<payment id>-r<n>`.
+- Event cancel hooks: `refund_event_orders` runs inside the cancel transaction (every paid order goes to `refund_pending`, with the "event cancelled" notice; no seats or promos come back). `queue_event_refunds` runs after the commit (`events.hooks.after_event_cancelled`) and queues one job per payment.
+
+Payment states now include `refund_failed`. The webhook also handles `refund.processed` and `refund.failed`:
+- they are checked against the payment's stored refund id;
+- they are idempotent;
+- a failure marks the payment `refund_failed` and leaves the order `refund_pending` and its tickets void.
+
+`reconcile_payments` doesn't re-queue `refund_failed` payments. The dashboard shows them with a "Retry refund" button.
+
 ## Tickets module (Milestone 7)
 
 Everything lives in `backend/app/modules/tickets/` (`models`, `codes`, `signing`, `service`, `schemas`, `router`, `cli`). It reads events only through `events.inventory` (`event_details`). It never reads booking's tables: payments passes it a `PaidOrder`.
@@ -257,6 +283,41 @@ Scanner PWA (frontend, D-056):
 
 Settings: `RESEND_API_KEY`, `EMAIL_FROM` (default `Pravesh <onboarding@resend.dev>`), `EMAIL_OUTBOX_DIR`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`, `TICKET_KEY_FILE`.
 
+## Dashboard and admin (Milestone 9, D-059, D-060, D-063, D-064)
+
+Organiser endpoints (`/api/organiser`; the event's organiser or an admin, otherwise 404):
+- `GET /overview?all=`: per event, sold / capacity (the sum of tier quantities), net and status, plus totals across upcoming events.
+- `GET /events/{id}/dashboard`: everything on the event dashboard in one response:
+  - tiers (sold, held, remaining);
+  - money (gross, refunded, refunding, net, in paise);
+  - orders by status, and tickets per day in the event's time zone;
+  - check-in stats and the 10 most recent orders;
+  - refunds (pending, done, and the failed list).
+- `GET /events/{id}/attendees?q&tier&status&page&per_page`: one row per ticket. The search matches the buyer's name or email (through `identity.user_ids_matching`) or a ticket-code prefix.
+- `GET /events/{id}/exports/attendees.csv` and `/exports/orders.csv`:
+  - streamed in keyset batches of 500;
+  - UTF-8 with a BOM, the event's time zone, rupees with two decimals;
+  - cells that could run as formulas get a leading apostrophe;
+  - 10 an hour per user;
+  - each export is logged in `export_logs`.
+- `POST /events/{id}/orders/{order}/refund` `{reason}` and `POST …/refund/retry`.
+
+Admin endpoints (`/api/admin`, admins only):
+- `GET /users?q`, and `POST /users/{id}/suspend` and `/reactivate`. Suspending deletes every session of that user, and suspending yourself gets 409.
+- `GET /events`.
+- `GET /attention`: payments with a `review_note`, failed refunds, and failed emails.
+
+Frontend:
+- `/organiser`: the events table with sold, net and a Dashboard link, plus a strip of upcoming totals.
+- `/organiser/events/:id/dashboard`:
+  - the failed-refund warning with "Retry refund";
+  - tickets and money figures, and the tiers table;
+  - the sales bar chart (with a "Show as table" alternative) and orders by status;
+  - recent orders with a Refund dialog;
+  - live check-in, polled every 10 seconds.
+- `/organiser/events/:id/attendees`: search, tier and status filters, pages of 50, CSV links, and Refund per row.
+- `/admin` (`RequireRole admin`): needs attention, users, all events.
+
 ## Key flows
 
 - **Hold (D-014, D-016, D-035, D-036; `booking/service.create_hold`):**
@@ -291,7 +352,12 @@ Settings: `RESEND_API_KEY`, `EMAIL_FROM` (default `Pravesh <onboarding@resend.de
   - on cancel, and when an event is cancelled.
 
   Every path locks pending orders `FOR UPDATE`, re-checks `status = 'pending_payment'`, adds up the seats per tier, applies the decrements in tier id order (and then the promo uses), and marks the orders `expired` or `cancelled`. A hold is therefore released exactly once, even when the cron and a checkout race.
-- **States:** a pending order is the hold (D-036). Order: `pending_payment` (held), `paid`, `expired`, `cancelled`, `refund_pending`, `refunded`. Payment: `created`, `authorized`, `captured`, `failed`, `refunded`.
+- **Organiser refund (Milestone 9):**
+  1. The organiser clicks Refund on an order, gives a reason, and confirms.
+  2. One transaction: the order becomes `refund_pending`, its tickets are voided at once, the seats go back on sale (only before the event starts), the promo use is returned (only if it was counted), and the email is queued.
+  3. After the commit, the `refund_payment` job asks Razorpay for a full refund with an idempotency key. On success, the payment and the order become `refunded`.
+  4. `refund.processed` and `refund.failed` webhooks confirm the result. A failure becomes `refund_failed` and shows on the dashboard with "Retry refund". The tickets never become valid again.
+- **States:** a pending order is the hold (D-036). Order: `pending_payment` (held), `paid`, `expired`, `cancelled`, `refund_pending`, `refunded`. Payment: `created`, `authorized`, `captured`, `failed`, `refunded`, `refund_failed`.
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
 - **Check-in (Milestone 8):** the scanner sends the QR text (or a typed code) to `/api/checkin/{event}/scan`. The API checks access, the time window and the signature, then one conditional `UPDATE … WHERE status='valid'` admits the ticket. Postgres re-checks that condition after any concurrent update, so the same ticket scanned on two phones at once is admitted exactly once, and the other phone sees "Already used".
 
@@ -304,7 +370,8 @@ backend/            uv project (Python 3.14)
                     redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware),
                     errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
-  app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5), payments (Milestone 6), tickets and notify (Milestone 7)
+  app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5), payments (Milestone 6), tickets and notify (Milestone 7),
+                    dashboard and admin (Milestone 9)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup, hold release every 30s,
                     payment reconcile every 2 minutes, refund jobs, email delivery jobs and the 30-second
@@ -326,4 +393,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-The organiser dashboard, refunds and CSV export (Milestone 9): sales and check-in numbers per event (the check-in stats endpoint is ready for it), refunding paid orders through the existing refund job (which already voids tickets), and attendee CSV export.
+Milestone 10: a load test of the hold path with k6 (and the optional Redis fast gate measured before and after), CI polish, deployment, and the README.

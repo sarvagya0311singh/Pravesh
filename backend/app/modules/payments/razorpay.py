@@ -108,17 +108,26 @@ async def fetch_order_payments(razorpay_order_id: str) -> list[RazorpayPayment]:
     return [RazorpayPayment.from_entity(item) for item in data.get("items", [])]
 
 
-async def refund_in_full(payment_id: str, *, idempotency_key: str, notes: dict[str, str]) -> str:
+@dataclass(frozen=True)
+class RazorpayRefund:
+    id: str  # rfnd_...
+    status: str  # pending | processed | failed
+
+
+async def refund_in_full(
+    payment_id: str, *, idempotency_key: str, notes: dict[str, str]
+) -> RazorpayRefund:
     """Refund the whole payment (no amount = full). The idempotency header makes a retried
-    job safe: Razorpay answers the same refund instead of making a second one. Returns the
-    refund id (rfnd_...)."""
+    job safe: Razorpay creates the refund only once for the same key and the same body.
+    (A refund that already failed is not run again under its old key: a retry needs a new
+    key, see `service.refund_key`.)"""
     data = await _call(
         "POST",
         f"/payments/{payment_id}/refund",
         json={"notes": notes},
         headers={"X-Refund-Idempotency": idempotency_key},
     )
-    return str(data["id"])
+    return RazorpayRefund(id=str(data["id"]), status=str(data.get("status") or "pending"))
 
 
 # --- Signatures ---------------------------------------------------------------------------

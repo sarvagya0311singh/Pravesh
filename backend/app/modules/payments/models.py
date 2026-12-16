@@ -19,6 +19,18 @@ class PaymentStatus(StrEnum):
     CAPTURED = "captured"
     FAILED = "failed"
     REFUNDED = "refunded"
+    # Ours, not Razorpay's: the refund failed (refund.failed, D-061). The money is still
+    # with us; an organiser or admin can retry. Never set back to captured by a webhook.
+    REFUND_FAILED = "refund_failed"
+
+
+class RefundReason(StrEnum):
+    """Why we give a payment's money back (sent to Razorpay in the refund's notes)."""
+
+    SEATS_GONE = "seats_gone"
+    EVENT_CANCELLED = "event_cancelled"
+    EXTRA_PAYMENT = "extra_payment"
+    ORGANISER_REFUND = "organiser_refund"
 
 
 class Payment(Base):
@@ -56,8 +68,16 @@ class Payment(Base):
     # Set when we decide to give the money back; the refund job (or the reconcile cron,
     # if the job was lost) does it. Cleared never: refunded_at says it's done.
     refund_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refund_reason: Mapped[str | None] = mapped_column(String(30))  # a RefundReason
     refund_id: Mapped[str | None] = mapped_column(String(64))
+    # Razorpay's refund status: pending | processed | failed (from the API, then webhooks).
+    refund_status: Mapped[str | None] = mapped_column(String(20))
+    # Each retry after a failure needs a new idempotency key (-r1, -r2, ...): Razorpay won't
+    # run a request again whose refund already reached a final state.
+    refund_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refund_processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refund_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

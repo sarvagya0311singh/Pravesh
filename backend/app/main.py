@@ -14,7 +14,9 @@ from app.core.errors import install_error_handlers
 from app.core.origin_check import OriginCheckMiddleware
 from app.core.redis import redis_client
 from app.core.storage import MEDIA_URL_PREFIX
+from app.modules.admin.router import router as admin_router
 from app.modules.booking.router import router as booking_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.events.public_router import router as public_events_router
 from app.modules.events.router import router as events_router
 from app.modules.events.staff_router import accept_router as staff_accept_router
@@ -63,6 +65,8 @@ def create_app() -> FastAPI:
     app.include_router(staff_accept_router)
     app.include_router(tickets_router)
     app.include_router(checkin_router)
+    app.include_router(dashboard_router)
+    app.include_router(admin_router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

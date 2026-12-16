@@ -502,3 +502,98 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - The service worker is only in built apps. `make frontend-preview` builds the app and serves it on the frontend port with the same `/api` proxy, for installing on a phone.
     - The Vite dev and preview servers accept `*.trycloudflare.com` hosts for phone testing over a tunnel.
   - **Routes:** `/scan`, `/scan/:eventId` and `/staff/accept` need a login but no role; the API decides which events each user can scan.
+
+**D-058: Review of D-057** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-057 (the Milestone 8 builder choices) is approved as written.
+
+**D-059: Organiser dashboard** · 2026-12-16 · Accepted (planning chat)
+- Decision: for the event's organiser and admins; staff never.
+  - **Per event** (`/organiser/events/:id/dashboard`):
+    - tickets sold, held and remaining per tier (from the counters);
+    - money: gross paid, refunded and net (from payments, in ₹ with Indian grouping);
+    - orders by status;
+    - sales over time: tickets per day in the event's time zone, as a simple bar chart;
+    - live check-in (checked in / total, per tier, last scans), refreshing every 10 seconds;
+    - recent orders.
+  - **Overview** (`/organiser`): the events list gains sold / capacity, net revenue and a status per event, plus totals across upcoming events.
+  - All numbers come from SQL aggregates on the server (one dashboard endpoint per event, one overview endpoint), never summed in the browser.
+
+**D-060: Attendees and CSV** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - **Attendee list per event:** one row per ticket: code, tier, ticket status, checked-in time and by whom, buyer name and email, order id, paid at.
+    - Search (name, email, code), filter by tier and status, and pagination.
+    - Visible only to the event's organiser and admins (staff see nothing but the scanner).
+  - **CSV exports:** attendees and orders.
+    - Streamed, UTF-8 with a BOM (so Excel opens it correctly).
+    - Times in the event's time zone; amounts in rupees with two decimals.
+    - File name `<event-slug>-attendees-<date>.csv`.
+    - **Formula injection:** any cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
+    - Exports are logged (who, when) and rate-limited.
+
+**D-061: Organiser refunds** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - Full refund of one paid order (partial refunds are out of scope), by its organiser or an admin, with a required reason (free text, up to 200 characters) and a confirmation step in the UI.
+  - **In one transaction:**
+    - lock the order (only paid orders; `refund_pending` and `refunded` are refused, so a double click refunds once);
+    - set it to `refund_pending`;
+    - void its tickets (`void_reason` `organiser_refund`), so they can't be used at the door;
+    - if the event hasn't started, give the seats back (`reserved_count` and `sold_count` down by the quantities) so they can be sold again;
+    - give the promo use back only if that order's use was actually counted (D-046 edge: a flag on the order says whether its promo use was counted, backfilled sensibly);
+    - queue the refund notice email (refunded by the organiser, with the reason).
+  - The money moves through the existing refund job (the Refunds API with the refund idempotency header, D-046), which marks the payment and the order refunded once Razorpay accepts it.
+  - **Refund webhooks:** Razorpay's refund processed and failed events go through the existing signed, deduplicated webhook. A failed refund:
+    - marks the payment `refund_failed` (a new state);
+    - shows a clear warning on the dashboard, with a "Retry refund" button for the organiser and admins;
+    - never makes the tickets valid again.
+
+**D-062: Cancelling an event refunds everyone** · 2026-12-16 · Accepted (planning chat)
+- Decision: cancelling a published event (D-028) now also moves every paid order to `refund_pending` and queues one refund job per payment (batched, idempotent), with the "event cancelled" refund notice. Tickets are already voided by the cancel hook (D-052). The organiser sees refund progress on the dashboard.
+- Note: completes the refund flow that D-028 and D-038 left for Milestone 9.
+
+**D-063: Minimal admin** · 2026-12-16 · Accepted (planning chat)
+- Decision: `/admin`, for admins only.
+  - Search users by email or name, and suspend or reactivate them. Suspending logs them out everywhere, and admins can't suspend themselves.
+  - List all events with their organiser and status.
+  - A "Needs attention" list: payments with a `review_note` (amount or currency mismatch), failed refunds, and notifications that ended `failed`.
+  - Read-only otherwise.
+
+**D-064: Milestone 9 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision: choices made while building D-059 to D-063, within those decisions:
+  - **Where code lives:**
+    - a new **dashboard** module (the organiser endpoints, the CSV streams and the `export_logs` table);
+    - a new **admin** module (only a router).
+    - Neither owns business tables except `export_logs`. They read through public `reports.py` files that each owning module now has: `booking/reports.py`, `events/reports.py`, `payments/reports.py`, `notify/reports.py`, plus `tickets/attendees.py` and `identity/admin.py`.
+    - Organiser refunds live in `payments/refunds.py`, which changes orders only through `booking.settlement` (new `start_refund`, `lock_paid_orders`, `reopen_refund`) and seats through `events.inventory.unsell_seats`.
+  - **New columns:**
+    - orders: `promo_use_counted`, `refund_reason` (the organiser's text, at most 200 characters), `refund_requested_by` and `refund_requested_at`;
+    - payments: `refund_reason`, `refund_status`, `refund_attempts`, `refund_processed_at` and `refund_failed_at`, plus the new status `refund_failed`.
+  - **Refund reason codes** on the payment (also sent to Razorpay in the refund's notes): `organiser_refund`, `event_cancelled`, `seats_gone` (a late payment whose seats were sold) and `extra_payment`. The email wording follows the notice kind (`organiser_refund` with the organiser's reason, or `event_cancelled_refund`).
+  - **The promo flag backfill:**
+    - true for promo orders that are `pending_payment` or `paid`;
+    - then, per promo, any orders beyond `used_count` are unmarked, starting with late-retaken ones and then the newest.
+    - A late payment that retakes its seats sets the flag from whether the retake took a promo use.
+  - **A failed refund** (a `refund.failed` webhook, or a refund call that answers `failed`):
+    - the payment becomes `refund_failed`, and the order stays `refund_pending` (the money is still owed);
+    - the tickets stay void and the seats stay returned;
+    - the reconcile cron skips it, so nothing retries by itself.
+    - "Retry refund" (organiser or admin) puts the payment back to `captured`, adds one to `refund_attempts` and queues the job again. The new attempt sends the idempotency key `pravesh-refund-<payment id>-r<n>` (the first attempt keeps Milestone 6's key), because Razorpay won't start a second refund with a key whose refund already ended.
+    - Webhooks for an older refund id are ignored. `refund.processed` arriving before the job's own answer settles the refund too.
+  - **Money on the dashboard:**
+    - gross = payments captured or refunded (or refunding), excluding payments held for review (a wrong amount isn't revenue until someone looks);
+    - refunded = refunds done;
+    - "refunding" = refunds still in progress;
+    - net = gross − refunded − refunding (money owed back isn't counted as earned).
+  - **Capacity** on the overview is the sum of tier quantities (what can actually be sold), not the event's capacity field.
+  - **Sales chart:** paid orders only, counted per day in the event's time zone, from the first sale to today (or the event's last day, whichever comes first), with empty days filled. At most 400 days.
+  - **Exports:**
+    - 10 per hour per user (429 with Retry-After);
+    - rows read in keyset batches of 500;
+    - an `export_logs` row is written before streaming, and its `row_count` is filled in when the stream ends;
+    - both CSVs carry the short order ref (what buyers see in emails) and the full order id.
+  - **Live check-in** on the dashboard polls the existing stats endpoint every 10 seconds; the rest of the dashboard refreshes every 60 seconds.
+  - **Chart colour:** Chart Gold `#BF9645`, a slightly deeper step of the brand gold. `#D4A853` fails the dataviz lightness check on the card surface; `#BF9645` passes lightness, chroma and contrast.
+  - **Admin:**
+    - admins can suspend other admins (only not themselves);
+    - user search is a case-insensitive "contains" on email or name, with `%` and `_` escaped, at most 50 results;
+    - "Needs attention" shows the newest 100 of each kind.
+  - **Cancelling an event** now explains in its confirmation that everyone who paid is refunded in full and emailed. Refunds of a cancelled event never give seats or promo uses back (the event won't sell again).

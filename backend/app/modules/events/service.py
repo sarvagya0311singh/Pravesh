@@ -236,8 +236,8 @@ async def cancel_event(db: AsyncSession, event: Event) -> Event:
         )
     event.status = EventStatus.CANCELLED
     event.cancelled_at = now_utc()
-    # Pending holds are released in this same transaction (D-038); paid orders wait for
-    # the refund flow (Milestone 9).
+    # In this same transaction (D-038, D-052, D-062): pending holds are released, tickets
+    # voided, and every paid order starts its refund (the jobs are queued after the commit).
     await hooks.run_cancel_hooks(db, event.id)
     return await _reload(db, event)
 

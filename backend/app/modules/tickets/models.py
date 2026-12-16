@@ -31,6 +31,7 @@ class TicketStatus(StrEnum):
 class VoidReason(StrEnum):
     REFUNDED = "refunded"
     EVENT_CANCELLED = "event_cancelled"
+    ORGANISER_REFUND = "organiser_refund"  # D-061
 
 
 class Ticket(Base):

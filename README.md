@@ -7,7 +7,7 @@ The headline goal is **no overselling under load**, proven with a k6 load test.
 Stack: React + Vite + TypeScript frontend, FastAPI (Python) modular-monolith backend, PostgreSQL, Redis, ARQ worker.
 See [`docs/`](docs/) for scope, architecture and decisions.
 
-> Status: Milestone 8 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails, the check-in scanner). Next: the organiser dashboard, refunds and CSV export.
+> Status: Milestone 9 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails, the check-in scanner, the organiser dashboard with refunds and CSV export, and a small admin page). Next: a k6 load test, CI polish and deployment.
 
 ## Quickstart
 
@@ -142,7 +142,7 @@ cloudflared tunnel --url http://localhost:8000
 In the Dashboard (Test Mode) go to **Account & Settings → Webhooks → Add new webhook**:
 - URL: `https://<your-tunnel>.trycloudflare.com/api/payments/webhook`
 - Secret: any long random string. Put the same value in `.env` as `RAZORPAY_WEBHOOK_SECRET`, then restart `make backend`.
-- Events: `payment.captured`, `order.paid` and `payment.failed` (add `refund.processed` too, for later).
+- Events: `payment.captured`, `order.paid`, `payment.failed`, `refund.processed` and `refund.failed`.
 
 Razorpay may ask for an OTP when you save a test-mode webhook (their webhook docs list the test one). Some popular tunnel domains are blocked by Razorpay; a quick tunnel's address changes on every run, so update the webhook URL each time.
 
@@ -215,6 +215,21 @@ Check-in opens 12 hours before the event starts and closes 6 hours after it ends
 The installed app opens on `/scan`. After code changes, run `make frontend-preview` again; the installed app picks up the new version the next time it opens.
 
 The camera reads QR codes with the browser's built-in BarcodeDetector where there is one (Chrome on Android). Elsewhere (iPhone Safari, Firefox, most desktop browsers) it uses the `barcode-detector` library, a small WebAssembly build of ZXing served with the app. The torch button appears where the phone allows it (most Android phones; not iPhone Safari).
+
+### 10. Organiser dashboard, refunds and admin
+
+Open **Events** as an organiser and click **Dashboard** on a published event:
+- **Dashboard:** tickets and money, tiers, sales per day, orders, and live check-in (it refreshes every 10 seconds). All numbers are added up by the server.
+- **Refund** (on a paid order): full refunds only. Type a reason (the buyer sees it) and confirm.
+  - The tickets stop working at once.
+  - The seats go back on sale if the event hasn't started.
+  - The buyer gets an email.
+  - The worker (`make worker`) asks Razorpay for the money. Without Razorpay keys, the order stays "Refund pending".
+  - If Razorpay reports a failed refund, the dashboard shows it with **Retry refund**.
+- **Attendees:** one row per ticket, with search and filters, and **Attendees CSV** and **Orders CSV** downloads (up to 10 an hour; they open correctly in Excel).
+- **Cancel event** (in the editor) refunds everyone who paid.
+
+**Admin page.** Make an admin with `make create-admin` (see "Accounts" above), log in as them and open **Admin** in the header to search users (and suspend or reactivate them), see every event, and see what needs attention (payments held for review, failed refunds, failed emails).
 
 ### Day to day
 
