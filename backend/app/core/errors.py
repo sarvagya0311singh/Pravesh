@@ -1,7 +1,8 @@
 """Domain errors that services raise, turned into HTTP responses in one place.
 
 Services stay free of HTTP details; `install_error_handlers(app)` maps them:
-- NotFoundError -> 404, ForbiddenError -> 403, ConflictError -> 409, RuleError -> 422
+- NotFoundError -> 404, ForbiddenError -> 403, ConflictError -> 409, RuleError -> 422,
+  UnavailableError -> 503, UpstreamError -> 502
 - FieldError / FieldsError -> 422 (or the subclass's status) shaped like FastAPI's own
   validation errors, so the frontend shows the message next to the right field.
 - `extra` adds top-level fields to the response body (e.g. the id of a blocking order).
@@ -21,6 +22,12 @@ class DomainError(Exception):
         self.extra = extra or {}
 
 
+class BadRequestError(DomainError):
+    """The request can't be trusted or read (e.g. a bad payment signature)."""
+
+    status_code = 400
+
+
 class NotFoundError(DomainError):
     status_code = 404
 
@@ -37,6 +44,18 @@ class RuleError(DomainError):
     """A business rule stops the action (e.g. publishing an incomplete event)."""
 
     status_code = 422
+
+
+class UnavailableError(DomainError):
+    """A feature can't work right now (e.g. payments aren't set up)."""
+
+    status_code = 503
+
+
+class UpstreamError(DomainError):
+    """A service we depend on (Razorpay) failed or didn't answer in time."""
+
+    status_code = 502
 
 
 class FieldError(DomainError):

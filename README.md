@@ -43,7 +43,7 @@ make migrate              # apply database migrations
 ```bash
 make backend    # API on http://localhost:8000  (docs: http://localhost:8000/docs)
 make frontend   # web app on http://localhost:5180
-make worker     # background jobs: releases expired seat holds every 30 seconds
+make worker     # background jobs: releases expired seat holds (30 s), checks payments with Razorpay (2 min), refunds
 ```
 
 Open http://localhost:5180. The page shows whether the API, database and Redis are up.
@@ -97,7 +97,7 @@ It creates a demo organiser and seven events in different cities: five on sale, 
 
 Log in with those at http://localhost:5180/login, then open http://localhost:5180/organiser. The password changes every time you run `make seed`, so use the latest one. Running it again doesn't add duplicates: it refreshes the same events and moves their dates forward so they stay upcoming. It only works in development (it refuses when `APP_ENV=production`).
 
-**Browse as a buyer.** http://localhost:5180 lists what's on. Open an event, add up to 4 tickets and press "Book". You're asked to log in if needed, and after logging in you come back to the event with the same tickets selected. At checkout, try a promo code from the event's editor, then press "Reserve tickets": your seats are held and a countdown starts. "Cancel and release seats" gives them back, and your orders are listed on your account page. Payment comes in the next milestone.
+**Browse as a buyer.** http://localhost:5180 lists what's on. Open an event, add up to 4 tickets and press "Book". You're asked to log in if needed, and after logging in you come back to the event with the same tickets selected. At checkout, try a promo code from the event's editor, then press "Reserve tickets": your seats are held and a countdown starts. "Cancel and release seats" gives them back, and your orders are listed on your account page. "Pay ₹X" opens Razorpay Checkout in test mode once you've added test keys (see "Razorpay test mode" below); without keys it says payments aren't set up.
 
 **How seat holds work.** Reserving takes the seats at once with one database update that refuses to go past the tier's quantity, so two people can never get the last seat. A hold lasts `HOLD_MINUTES` (default 10, set in `.env`); if you don't pay in time, the seats go back on sale automatically.
 
@@ -115,6 +115,38 @@ Without these settings the "Continue with Google" button is simply hidden.
 4. Copy the client ID and secret into your `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then restart `make backend`.
 
 Each machine (WSL2 and Mac) uses the same redirect URI, so one OAuth client works on both. Never commit the secret.
+
+### 7. Razorpay test mode (payments)
+
+Pravesh only ever uses Razorpay **test mode**: no real money moves, and the app refuses to start with a key that isn't a test key (`rzp_test_…`). Without keys, everything else works and "Pay" says payments aren't set up.
+
+1. Create a free account at [razorpay.com](https://razorpay.com) and open the Dashboard. Switch to **Test Mode** (the toggle at the top).
+2. Go to **Account & Settings → API Keys** and generate a test key. Copy the **Key ID** (starts with `rzp_test_`) and the **Key Secret** (shown once).
+3. Put them in `.env` and restart `make backend` and `make worker`:
+   ```
+   RAZORPAY_KEY_ID=rzp_test_...
+   RAZORPAY_KEY_SECRET=...
+   RAZORPAY_WEBHOOK_SECRET=        # only if you set up the webhook below
+   ```
+4. Check **Account & Settings → Payment capture** is on **automatic capture** (the default). Pravesh confirms only *captured* payments.
+5. Pay on a held order with Razorpay's test details ([test cards](https://razorpay.com/docs/payments/payments/test-card-details/)):
+   - Card `4100 2800 0000 1007` (Visa) or `5555 5100 0008 1006` (Mastercard), any future expiry, any CVV. On the mock bank page, an OTP of 4 to 10 digits succeeds.
+   - UPI: `success@razorpay` succeeds, `failure@razorpay` fails.
+
+**How a payment gets confirmed.** The browser's "success" is never trusted on its own. After Checkout, the server checks Razorpay's signature and asks Razorpay for the payment, then marks the order paid. A Razorpay webhook does the same. The worker also asks Razorpay every 2 minutes about recent orders, so **the webhook is optional in development**: keep `make worker` running and payments are confirmed even without it. Whichever arrives first wins, and the others change nothing.
+
+**Optional: receive webhooks locally.** Razorpay can't reach `localhost`, so use a tunnel to the API port, for example a [cloudflared quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/):
+```bash
+cloudflared tunnel --url http://localhost:8000
+```
+In the Dashboard (Test Mode) go to **Account & Settings → Webhooks → Add new webhook**:
+- URL: `https://<your-tunnel>.trycloudflare.com/api/payments/webhook`
+- Secret: any long random string. Put the same value in `.env` as `RAZORPAY_WEBHOOK_SECRET`, then restart `make backend`.
+- Events: `payment.captured`, `order.paid` and `payment.failed` (add `refund.processed` too, for later).
+
+Razorpay may ask for an OTP when you save a test-mode webhook (their webhook docs list the test one). Some popular tunnel domains are blocked by Razorpay; a quick tunnel's address changes on every run, so update the webhook URL each time.
+
+**Late payments.** If a payment arrives after the hold ended, Pravesh takes the seats again when they're free. If they've gone (or the event was cancelled), it refunds the payment in full through Razorpay automatically; the order shows "Refund on its way" and then "Refunded".
 
 ### Day to day
 

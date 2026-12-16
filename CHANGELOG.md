@@ -5,6 +5,72 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (5)
+
+Milestone 6: Razorpay payment, webhook and order confirmation, in test mode only (two commits: backend, then web).
+- **Decisions:** recorded D-040 (D-039 approved) and D-041 to D-045 from the planning chat: how an order becomes paid, the payments data, creating the Razorpay order, late and invalid payments, and the test-mode guard. D-046 records the builder's choices (for review). D-004 and D-005 gained "refined by" notes.
+- **Backend:**
+  - New `payments` module: `models` (payments, webhook_events), `razorpay` (the only Razorpay client: async httpx, Basic auth, 10-second timeout, the HMAC checks), `service`, `router`, `jobs`.
+  - Endpoints:
+    - `POST /api/orders/{id}/pay`: Checkout options. The Razorpay order is created once and reused. Expired holds and the last 30 seconds are refused.
+    - `POST /api/payments/verify`: checks the Checkout signature, then fetches the payment from Razorpay.
+    - `POST /api/payments/webhook`: signed, deduplicated by event id, with no session and exempt from the Origin check.
+  - `apply_payment`, one exactly-once decision for every path:
+    - it share-locks the event, then locks the order;
+    - payment status only moves forward;
+    - a wrong amount or currency is never confirmed and gets a `review_note`;
+    - a pending hold becomes paid (`sold_count += q`);
+    - a late payment takes its seats again (all tiers or none) or becomes `refund_pending` with a queued refund job;
+    - a second payment for a paid order is refunded.
+  - Booking: `settlement.py` (the public functions payments uses), the `refund_pending` status, and a partial unique index on `razorpay_order_id`. Events: `inventory.sell_seats` and `retake_promo_use`.
+  - Worker: `reconcile_payments` every 2 minutes (pending orders older than 2 minutes, and orders that ended in the last hour; it also re-queues lost refunds) and `refund_payment` (`X-Refund-Idempotency`).
+  - Settings: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. A non-test key stops the app from starting; missing keys give 503 with `code: payments_not_configured`. New error types: `BadRequestError` (400), `UpstreamError` (502), `UnavailableError` (503).
+  - Migration `5721c336583b`: the payments and webhook_events tables, the index, and the orders status CHECK. It round-trips, and `alembic check` is clean.
+  - Tests: 36 new (146 in total), written before the code, with Razorpay mocked by respx (new dev dependency) and webhooks signed with the test secret. They cover:
+    - a valid webhook pays the order;
+    - a missing, wrong, non-hex or changed-body signature gives 400 and changes nothing;
+    - the same event id is processed once;
+    - `payment.captured` and `order.paid` together confirm once;
+    - failed payments are recorded, and a failed payment can later be captured;
+    - unknown orders are ignored;
+    - verify: paid, a bad signature, processing, another order's payment, and someone else's order;
+    - amount and currency mismatches;
+    - **webhook, verify, cron and a second webhook at once, five times over: exactly one confirmation and `sold_count` raised once, with no refunds;**
+    - late payments: free seats are retaken, the promo is kept, all tiers or none, sold out leads to a refund, a cancelled event leads to a refund, a lost refund job is retried, and a second payment is refunded;
+    - pay: one Razorpay order that is reused, the 30-second and expiry refusals, only your own hold, and Razorpay being down;
+    - the reconcile cron and its job;
+    - the startup guard, and the missing-keys message.
+
+    Breaking on purpose any of 10 safeguards makes a test fail:
+    - the already-confirmed check;
+    - the order lock;
+    - the webhook signature;
+    - the amount check;
+    - event-id dedupe;
+    - captured-only;
+    - verify's order match;
+    - the savepoint;
+    - the 30-second rule;
+    - the forward-only status.
+
+    The payment tests passed 6 runs in a row.
+- **Web:**
+  - "Pay ₹X" now calls `/pay`, loads `checkout.js` once (`lib/razorpay.ts`), and opens Checkout with the server's options (Marquee Gold theme, timeout = seconds left on the hold). On success it sends the three Checkout fields to verify, then asks for the order every 2 seconds (up to a minute, then "Still confirming" with "Check again"). Cancel is hidden while confirming.
+  - Closing Checkout or a failed payment keeps the hold with a short note. If the hold ends during payment, the page explains that money taken is confirmed or refunded automatically. Missing keys show "Payments aren't set up yet".
+  - The "You're in!" confirmation: a Signal Green check, focus on the heading, the order summary, "Your tickets will appear here soon", and one entrance animation (instant with reduced motion; documented in DESIGN.md Motion, tokens in `index.css`).
+  - Refund-pending and refunded states. The orders list shows "Refund on its way" and "Refunded", and paid orders link to their order page.
+  - Tests: 6 new (80 in total):
+    - the Checkout options and the verify body, polling until paid, and that the browser only ever POSTs pay and verify;
+    - dismiss keeps the hold;
+    - a failed payment;
+    - payments not set up;
+    - the confirmation and refund screens;
+    - the orders list states;
+    - `checkout.js` loaded once.
+  - Checked in a browser at 390px and 1280px with the real API: a real hold, and the real "not set up" answer. Then, with Razorpay faked in the browser, the confirming, confirmed and refund screens. The throwaway buyers were deleted afterwards (their holds were released first; tier counts checked consistent).
+- **Docs:** README "Razorpay test mode" (keys, auto-capture, test card and UPI, optional cloudflared webhook), `.env.example` (the three Razorpay settings, empty), ARCHITECTURE (payments module, flows), PROGRESS.
+- **Files:** `backend/app/modules/payments/*`, `backend/app/modules/booking/{settlement,models,service}.py`, `backend/app/modules/events/inventory.py`, `backend/app/core/{config,errors}.py`, `backend/app/{main,worker}.py`, `backend/migrations/env.py`, `backend/migrations/versions/5721c336583b_*.py`, `backend/tests/{conftest,test_payments}.py`, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/src/lib/{checkout,razorpay}.ts`, `frontend/src/pages/buyer/CheckoutPage.tsx`, `frontend/src/components/buyer/OrdersList.tsx`, `frontend/src/index.css`, tests, `DESIGN.md`, `docs/*`, `README.md`, `.env.example`.
+
 ## 2026-12-16 · Account B · main (4)
 
 Milestone 5: checkout and inventory holds, the no-overselling guarantee (two commits: backend, then web).

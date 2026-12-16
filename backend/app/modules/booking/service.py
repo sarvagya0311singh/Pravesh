@@ -527,7 +527,7 @@ async def cancel_order(
     if order.status == OrderStatus.PENDING_PAYMENT:
         expired = order.hold_expires_at <= now
         await _release(db, [order], OrderStatus.EXPIRED if expired else OrderStatus.CANCELLED, now)
-    elif order.status in (OrderStatus.PAID, OrderStatus.REFUNDED):
+    elif order.status in (OrderStatus.PAID, OrderStatus.REFUND_PENDING, OrderStatus.REFUNDED):
         await db.rollback()
         raise ConflictError("This order is paid, so it can't be cancelled here.")
     await db.commit()

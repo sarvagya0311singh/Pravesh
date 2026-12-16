@@ -18,6 +18,8 @@ from app.modules.booking.router import router as booking_router
 from app.modules.events.public_router import router as public_events_router
 from app.modules.events.router import router as events_router
 from app.modules.identity.router import auth_router, me_router
+from app.modules.payments.router import WEBHOOK_PATH
+from app.modules.payments.router import router as payments_router
 
 
 @asynccontextmanager
@@ -32,7 +34,13 @@ def create_app() -> FastAPI:
     app = FastAPI(title=f"{settings.app_name} API", lifespan=lifespan)
     # Middleware added last runs first: CORS answers preflights, then the Origin check
     # rejects state-changing requests from other sites (D-020).
-    app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_origin_list)
+    # The Razorpay webhook comes from Razorpay's servers, not a browser: it is checked by its
+    # signature instead (D-041).
+    app.add_middleware(
+        OriginCheckMiddleware,
+        allowed_origins=settings.cors_origin_list,
+        exempt_paths=[WEBHOOK_PATH],
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -46,6 +54,7 @@ def create_app() -> FastAPI:
     app.include_router(events_router)
     app.include_router(public_events_router)
     app.include_router(booking_router)
+    app.include_router(payments_router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

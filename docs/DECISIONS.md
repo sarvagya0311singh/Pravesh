@@ -24,9 +24,11 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 **D-004: Inventory, holds, orders and payments stay in one module (`booking`)** · 2026-12-12 · Accepted
 - Decision: seat reservation and order creation happen in one PostgreSQL transaction with row locks.
 - Why: the no-overselling guarantee depends on one transaction. Splitting it would require sagas.
+- Note: refined by D-046 (payments got their own module; seat and order changes still run in one transaction through booking's public settlement functions).
 
 **D-005: Orders are confirmed only by a verified Razorpay webhook** · 2026-12-12 · Accepted
 - Decision: never trust the frontend's "payment done". Check the webhook signature, and make handling idempotent so the same event twice creates no duplicate tickets.
+- Note: refined by D-041 (a server-side check against Razorpay's API, after Checkout and by a cron, may confirm too; the browser's word alone never does).
 
 **D-006: One React app with three areas** · 2026-12-12 · Accepted
 - Decision: buyer pages, organiser dashboard and scanner PWA live in one React app. Micro frontends are a stretch goal only.
@@ -272,3 +274,79 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - At 00:00 the page asks the server every 2 seconds until the order says expired.
     - The Idempotency-Key is stored in sessionStorage per (event, items, promo) and cleared once a hold succeeds. A retry after a lost answer reuses it, and a later checkout of the same seats gets a new one.
     - "Pay ₹X" only explains that payment arrives in Milestone 6.
+
+**D-040: Review of D-039** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-039 (the Milestone 5 builder choices) is approved as written.
+
+**D-041: How an order becomes paid** · 2026-12-16 · Accepted (planning chat)
+- Decision: refines D-005: an order is never paid on the browser's word alone. Two server-verified paths both call one idempotent function, `confirm_payment`:
+  1. **The Razorpay webhook** (`payment.captured` and `order.paid`; `payment.failed` is only recorded).
+     - `X-Razorpay-Signature` is checked before parsing: HMAC-SHA256 of the raw body with `RAZORPAY_WEBHOOK_SECRET`, compared in constant time.
+     - Duplicates are caught by inserting the `x-razorpay-event-id` header into `webhook_events` in the same transaction as the processing. A duplicate does nothing and still gets 200.
+     - The webhook answers within a few seconds; slow work (refunds) goes to ARQ jobs.
+     - The webhook path skips the Origin check (D-020) and has no session.
+  2. **A server-side check against Razorpay's API:**
+     - (a) When Checkout's handler reports success, `POST /api/payments/verify` checks the payment signature (HMAC-SHA256 of `"<razorpay_order_id>|<razorpay_payment_id>"` with the key secret). It then fetches the payment from Razorpay and confirms only if it is captured with the right amount and currency.
+     - (b) An ARQ cron every 2 minutes looks at pending orders older than 2 minutes that have a `razorpay_order_id`, and fetches each order's payments from Razorpay.
+
+     This covers missed webhooks, and local development without a public webhook URL.
+  - `confirm_payment` checks four things: the payment belongs to our `razorpay_order_id`, the amount equals the order total in paise, the currency is INR, and the status is captured. A wrong amount or currency never confirms; it is recorded and logged for manual review. Confirming the same payment twice (webhook, verify and cron) changes nothing the second time.
+
+**D-042: Payments data** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - The `payments` table has: id, order_id, razorpay_payment_id (unique), razorpay_order_id, amount_paise, currency, status (`created`|`authorized`|`captured`|`failed`|`refunded`), method, error_code, error_description, refund_id, refunded_at, created_at and updated_at.
+  - The `webhook_events` table has: event_id (primary key), event_type, received_at and processed_at.
+  - Orders gain nothing new; they use the existing `razorpay_order_id`.
+  - When paid: `order.status = paid`, `paid_at` is set, each tier's `sold_count += quantity` (`reserved_count` already counts those seats), and the promo use is kept.
+
+**D-043: Creating the Razorpay order** · 2026-12-16 · Accepted (planning chat)
+- Decision: `POST /api/orders/{id}/pay` works on a pending hold that hasn't expired.
+  - It locks the order row and reuses `razorpay_order_id` if there is one. Otherwise it creates a Razorpay order (amount = total_paise, currency INR, receipt = our order id, notes with our order id) and stores its id.
+  - The network call never happens inside a seat-reservation transaction.
+  - It returns what Checkout needs: key_id, razorpay_order_id, amount, currency, name "Pravesh", description (the event title), prefill (the buyer's name and email) and timeout (the seconds left on the hold).
+  - It refuses if the hold has expired or less than 30 seconds remain.
+
+**D-044: Late and invalid payments** · 2026-12-16 · Accepted (planning chat)
+- Decision: implements D-015.
+  - If a captured payment arrives for an order that has expired or been cancelled, the seats are taken again in one transaction, with the same conditional update as a hold. The promo use is taken too, without the max_uses limit, because the buyer already paid the discounted price. If that works, the order becomes paid.
+  - If the seats are gone, or the event is cancelled, the order is marked refund pending and an ARQ job is queued. The job issues a full refund through Razorpay's Refunds API (with Razorpay's refund idempotency header), then marks the payment and the order refunded.
+  - The refund email comes in Milestone 7; a clear TODO marks the place.
+
+**D-045: Test-mode guard and config** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - Settings: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. If any of them is set and `RAZORPAY_KEY_ID` doesn't start with `rzp_test_`, the app refuses to start.
+  - If keys are missing, the payment endpoints return a clear "Payments aren't set up" error, and the UI shows it.
+  - Razorpay is called with httpx (async, Basic auth, 10-second timeout), not the synchronous SDK. All calls go through one small client module, which the tests mock.
+  - Secrets and full card data are never logged.
+
+**D-046: Milestone 6 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision: choices made while building D-041 to D-045, within those decisions:
+  - **Module boundary (refines D-004):** payments live in their own `payments` module, as the Milestone 6 brief asked. D-004 said payments would stay inside `booking`; its reason (one transaction for seats and orders) still holds, because every order and seat change goes through booking's public `booking/settlement.py`, inside the payments transaction. `settlement` is the only booking code that payments calls. Events are reached only through `events/inventory.py` (new: `sell_seats`, `retake_promo_use`).
+  - **One decision function:** D-041's `confirm_payment` is `payments.service.apply_payment`. The webhook, verify and the cron all call it.
+    - It share-locks the event row, then locks the order row (the D-039 lock order), so simultaneous confirmations of one order queue up.
+    - It records the payment, and a payment already seen as `captured` changes nothing.
+    - Payment status only moves forward: once `captured`, a late `payment.failed` or `authorized` doesn't overwrite it, because webhooks arrive in any order and Razorpay says a failed UPI payment can still be captured later.
+  - **Extra columns on `payments`:**
+    - `review_note`: why a captured payment was not accepted (wrong amount or currency), for manual review.
+    - `refund_requested_at`: set when a refund is decided. The reconcile cron re-queues any refund requested more than 2 minutes ago that hasn't completed, so a lost job (Redis down) is retried.
+  - **New order status `refund_pending`** (D-044's "refunded-pending"), added to the orders CHECK. Cancelling such an order is refused, like a paid one.
+  - **Extra index:** a partial unique index on `orders.razorpay_order_id` (where not null). Webhooks and the cron look orders up by it.
+  - **A second captured payment for an order that is already paid** (for example, the buyer paid twice) is refunded in full. The order stays paid.
+  - **Reconcile scope** goes a little beyond D-041(b). It also checks orders that expired or were cancelled in the last 60 minutes and have a Razorpay order, so a payment made just before expiry whose webhook was lost is still found (and then honoured or refunded under D-044). Each run does at most 50 orders.
+  - **Late payments:** the seats are taken again all-or-nothing (a savepoint), and only while the event is `published`. A deleted tier means a refund.
+    - The promo use is taken again ignoring `is_active` and the validity window. The database CHECK `used_count <= max_uses` (D-037) still stands, so when the code is fully used the order is honoured without counting that use. That is rare; Milestone 9 refunds should keep it in mind.
+  - **Refund job:** `X-Refund-Idempotency: pravesh-refund-<payment id>`, a full refund (no amount), and an ARQ job id `refund:<payment id>`. The payment is marked refunded once Razorpay accepts the refund (the refund may still be `pending` on Razorpay's side; `refund.processed` comes later). A refund job holds no database transaction open during the network call.
+  - **Pay endpoint:**
+    - It holds the order row lock during the one Razorpay call (at most 10 seconds), so two clicks can't create two Razorpay orders. No seats are locked during the call.
+    - Expired holds, holds with less than 30 seconds left, and paid orders get 409 with a message.
+    - If Razorpay fails, the answer is 502 and nothing is stored, so the next click tries again.
+  - **Error shapes:** a bad signature is 400 (webhook and verify). Missing keys are 503 with `code: "payments_not_configured"`. A Razorpay failure is 502 ("We couldn't reach the payment service…").
+  - **Verify answer:** `{order_id, status}`, where status is `paid`, `processing` (not captured yet) or the order's own status.
+  - **Unknown Razorpay orders** (for example, another app on the same account) are acknowledged with 200 and ignored.
+  - **Web:**
+    - `checkout.js` is loaded on the first "Pay", once.
+    - Checkout's theme is Marquee Gold, and its `timeout` is the hold's seconds left.
+    - After success the page asks for the order every 2 seconds for up to 60 seconds, then shows "Still confirming" with "Check again".
+    - Cancel is hidden while confirming.
+    - The confirmation ("You're in!") is the one celebratory entrance, documented in DESIGN.md (Motion), and instant with reduced motion.
+    - The account's order rows link to the order page for paid and refunded orders.

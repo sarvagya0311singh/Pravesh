@@ -32,6 +32,11 @@ os.environ["REDIS_URL"] = TEST_REDIS_URL
 # Uploaded covers go to a throwaway folder, never the real media/.
 os.environ["MEDIA_ROOT"] = tempfile.mkdtemp(prefix="pravesh-media-")
 os.environ["STORAGE_BACKEND"] = "local"
+# Fake Razorpay test keys: tests never call Razorpay (respx answers instead), and a
+# developer's real keys in .env are never used by the test suite.
+os.environ["RAZORPAY_KEY_ID"] = "rzp_test_PRAVESHTESTS"
+os.environ["RAZORPAY_KEY_SECRET"] = "test_key_secret"
+os.environ["RAZORPAY_WEBHOOK_SECRET"] = "whsec_test_only"
 get_settings.cache_clear()
 
 ORIGIN = get_settings().cors_origin_list[0]
@@ -44,6 +49,8 @@ TABLES = (
     "promo_codes",
     "orders",
     "order_items",
+    "payments",
+    "webhook_events",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 

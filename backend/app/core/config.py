@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> repo root is three levels up from `app/`
@@ -45,6 +46,24 @@ class Settings(BaseSettings):
     hold_minutes: int = 10
     media_root: Path = REPO_ROOT / "media"
 
+    # Razorpay, TEST MODE ONLY (D-045). Empty = payments aren't set up: the payment
+    # endpoints answer with a clear error instead. A key that isn't a test key stops the app
+    # from starting (see _test_mode_only).
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""
+
+    @model_validator(mode="after")
+    def _test_mode_only(self) -> Settings:
+        """Refuse to start with live Razorpay keys (CLAUDE.md: Razorpay in test mode only)."""
+        any_set = self.razorpay_key_id or self.razorpay_key_secret or self.razorpay_webhook_secret
+        if any_set and not self.razorpay_key_id.startswith("rzp_test_"):
+            raise ValueError(
+                "RAZORPAY_KEY_ID must be a test key (starting with rzp_test_). Pravesh only "
+                "runs Razorpay in test mode; remove live keys from .env."
+            )
+        return self
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -56,6 +75,11 @@ class Settings(BaseSettings):
     @property
     def cookie_secure(self) -> bool:
         return self.session_cookie_secure or not self.is_development
+
+    @property
+    def razorpay_enabled(self) -> bool:
+        """Creating orders and checking payments needs the key id and secret."""
+        return bool(self.razorpay_key_id and self.razorpay_key_secret)
 
     @property
     def google_enabled(self) -> bool:

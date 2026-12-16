@@ -27,6 +27,9 @@ class OrderStatus(StrEnum):
     PAID = "paid"
     EXPIRED = "expired"  # the hold ran out; seats released
     CANCELLED = "cancelled"  # released by the buyer or because the event was cancelled
+    # Paid after the hold ended and the seats couldn't be taken again (D-044): a refund job
+    # gives the money back, then the order is refunded.
+    REFUND_PENDING = "refund_pending"
     REFUNDED = "refunded"
 
 
@@ -51,6 +54,13 @@ class Order(Base):
             "ix_orders_pending_expiry",
             "hold_expires_at",
             postgresql_where=text("status = 'pending_payment'"),
+        ),
+        # Webhooks and the reconcile cron find our order by Razorpay's order id.
+        Index(
+            "uq_orders_razorpay_order_id",
+            "razorpay_order_id",
+            unique=True,
+            postgresql_where=text("razorpay_order_id IS NOT NULL"),
         ),
         CheckConstraint("subtotal_paise >= 0", name="subtotal_non_negative"),
         CheckConstraint("discount_paise >= 0", name="discount_non_negative"),
@@ -90,7 +100,7 @@ class Order(Base):
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
     # SHA-256 of the request, to tell "same retry" from "different request, same key".
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    razorpay_order_id: Mapped[str | None] = mapped_column(String(64))  # Milestone 6
+    razorpay_order_id: Mapped[str | None] = mapped_column(String(64))  # set by payments
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(

@@ -183,6 +183,19 @@ async def release_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -
             )
 
 
+async def sell_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -> None:
+    """Move reserved seats to sold when an order is paid (D-042). reserved_count already
+    counts them; the CHECK sold_count <= reserved_count guards the arithmetic."""
+    for tier_id in sorted(quantities):
+        quantity = quantities[tier_id]
+        if quantity > 0:
+            await db.execute(
+                update(TicketTier)
+                .where(TicketTier.id == tier_id)
+                .values(sold_count=TicketTier.sold_count + quantity)
+            )
+
+
 async def find_promo(db: AsyncSession, event_id: uuid.UUID, code: str) -> Promo | None:
     promo = await db.scalar(
         select(PromoCode)
@@ -221,6 +234,25 @@ async def reserve_promo_use(db: AsyncSession, promo_id: uuid.UUID) -> bool:
     return row is not None
 
 
+async def retake_promo_use(db: AsyncSession, promo_id: uuid.UUID) -> bool:
+    """Take a use back for an order that was paid after its hold ended (D-044). The buyer
+    already paid the discounted price, so the code being switched off or out of its window
+    doesn't matter. The database's CHECK used_count <= max_uses still applies, so a code
+    that is fully used returns False and the use simply isn't counted."""
+    row = (
+        await db.execute(
+            update(PromoCode)
+            .where(
+                PromoCode.id == promo_id,
+                (PromoCode.max_uses.is_(None)) | (PromoCode.used_count < PromoCode.max_uses),
+            )
+            .values(used_count=PromoCode.used_count + 1)
+            .returning(PromoCode.id)
+        )
+    ).one_or_none()
+    return row is not None
+
+
 async def release_promo_uses(db: AsyncSession, uses: Mapping[uuid.UUID, int]) -> None:
     for promo_id in sorted(uses):
         if uses[promo_id] > 0:
@@ -248,5 +280,7 @@ __all__ = [
     "remaining_seats",
     "reserve_promo_use",
     "reserve_seats",
+    "retake_promo_use",
     "run_cancel_hooks",
+    "sell_seats",
 ]
