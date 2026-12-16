@@ -6,10 +6,10 @@ import { apiFetch } from '@/lib/api'
 import type { Category, EventStatus } from '@/lib/events'
 
 /**
- * Sale states the API sends today. Milestone 5 adds inventory (e.g. "sold_out" and
- * `remaining`), so anything unknown is treated as "not available" rather than breaking.
+ * Sale states the API sends (sold_out arrived with inventory, D-035). Anything unknown is
+ * treated as "not available" rather than breaking.
  */
-export type SaleState = 'on_sale' | 'not_started' | 'ended' | (string & {})
+export type SaleState = 'on_sale' | 'not_started' | 'ended' | 'sold_out' | (string & {})
 
 export interface PublicTier {
   id: string
@@ -21,8 +21,10 @@ export interface PublicTier {
   sale_starts_at_local: string | null
   sale_ends_at: string | null
   sale_ends_at_local: string | null
-  /** Tickets left. Arrives with inventory in Milestone 5; absent means "not limited here". */
+  /** Seats not held or sold (D-035); absent means "not limited here". */
   remaining?: number | null
+  /** The server's "Only N left" rule: 10 or fewer, or 10% or less of the tier. */
+  low_stock?: boolean
 }
 
 export interface PublicEventCard {

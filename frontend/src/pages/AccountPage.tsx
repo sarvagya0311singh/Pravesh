@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
+import { OrdersList } from '@/components/buyer/OrdersList'
 import { TextField } from '@/components/auth/TextField'
 import { Wordmark } from '@/components/layout/Wordmark'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -113,6 +114,7 @@ export function AccountPage() {
             </div>
           </dl>
         </section>
+        <OrdersList />
         <OrganiserSection user={user} />
       </main>
     </div>

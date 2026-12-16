@@ -5,7 +5,7 @@ import { formatDay, formatTime, formatWhen } from '@/lib/datetime'
 import { formatRupees } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
-const LOW_STOCK = 10 // "Only 7 left" below this, once inventory exists (Milestone 5)
+const LOW_STOCK = 10 // fallback when the API doesn't say (it sends low_stock, D-035)
 
 function unavailableLabel(state: string): string {
   if (state === 'ended') return 'Sales ended'
@@ -38,7 +38,8 @@ export function TicketStub({
   const notStarted = tier.sale_state === 'not_started'
   const unavailable = !onSale && !notStarted
   const selected = quantity > 0
-  const lowStock = tier.remaining != null && tier.remaining > 0 && tier.remaining <= LOW_STOCK
+  const lowStock =
+    tier.remaining != null && tier.remaining > 0 && (tier.low_stock ?? tier.remaining <= LOW_STOCK)
 
   const lineColour = selected ? 'border-gold' : 'border-border'
 

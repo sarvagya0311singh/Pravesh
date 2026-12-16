@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BookCta } from '@/components/buyer/BookCta'
 import { DateStub } from '@/components/buyer/DateStub'
 import { EventHero } from '@/components/buyer/EventHero'
+import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
 import { TicketStub } from '@/components/buyer/TicketStub'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -44,40 +45,6 @@ function WhenLine({ event }: { event: PublicEvent }) {
   )
 }
 
-function Notice({
-  tone,
-  icon,
-  title,
-  children,
-}: {
-  tone: 'danger' | 'neutral'
-  icon: React.ReactNode
-  title: string
-  children?: React.ReactNode
-}) {
-  return (
-    <div role="status" className="flex gap-3 rounded-lg border border-border bg-card p-4">
-      <span aria-hidden className={tone === 'danger' ? 'text-danger' : 'text-muted-foreground'}>
-        {icon}
-      </span>
-      <div>
-        <p
-          className={
-            tone === 'danger'
-              ? 'leading-[1.35] font-semibold text-danger'
-              : 'leading-[1.35] font-semibold text-foreground'
-          }
-        >
-          {title}
-        </p>
-        {children && (
-          <div className="mt-1 text-sm leading-[1.45] text-muted-foreground">{children}</div>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function LoadingState() {
   return (
     <main className="min-h-dvh">
@@ -112,12 +79,19 @@ function EventView({ event }: { event: PublicEvent }) {
   }
 
   const cta = (
-    <BookCta
-      selection={selection}
-      tiers={event.tiers}
-      onBook={book}
-      blockedLabel={event.is_preview ? 'Booking opens once published' : undefined}
-    />
+    <>
+      <BookCta
+        selection={selection}
+        tiers={event.tiers}
+        onBook={book}
+        blockedLabel={event.is_preview ? 'Booking opens once published' : undefined}
+      />
+      {!event.is_preview && (
+        <p className="mt-2 text-center text-xs leading-[1.35] font-medium text-muted-foreground">
+          We hold your seats for 10 minutes while you pay
+        </p>
+      )}
+    </>
   )
 
   return (
@@ -136,7 +110,7 @@ function EventView({ event }: { event: PublicEvent }) {
         <div
           className={
             bookable
-              ? 'mx-auto max-w-[640px] px-5 pt-6 pb-[calc(120px+env(safe-area-inset-bottom))] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12 lg:px-0 lg:pt-8 lg:pb-16'
+              ? 'mx-auto max-w-[640px] px-5 pt-6 pb-[calc(144px+env(safe-area-inset-bottom))] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12 lg:px-0 lg:pt-8 lg:pb-16'
               : 'mx-auto max-w-[640px] px-5 pt-6 pb-16 lg:max-w-[760px] lg:px-0 lg:pt-8'
           }
         >

@@ -173,7 +173,7 @@ test('logged out, Book goes to login and comes back to the event with the select
   }
 })
 
-test('logged in, Book goes to the checkout placeholder with the selection', async () => {
+test('logged in, Book goes to checkout with the selection', async () => {
   const user = userEvent.setup()
   mockApi({
     'GET /api/auth/me': {
@@ -181,13 +181,33 @@ test('logged in, Book goes to the checkout placeholder with the selection', asyn
       body: { id: 'u1', email: 'b@example.com', name: 'B', role: 'buyer' },
     },
     [`GET ${URL_}`]: { status: 200, body: EVENT },
+    'POST /api/checkout/quote': {
+      status: 200,
+      body: {
+        items: [
+          {
+            tier_id: 't-std',
+            tier_name: 'Standard',
+            quantity: 1,
+            unit_price_paise: 49900,
+            line_total_paise: 49900,
+          },
+        ],
+        ticket_count: 1,
+        subtotal_paise: 49900,
+        discount_paise: 0,
+        total_paise: 49900,
+        promo_code: null,
+        currency: 'INR',
+      },
+    },
   })
   const router = renderRoute(`/e/${EVENT.slug}`)
   await screen.findByRole('heading', { level: 1 })
   await user.click(screen.getByRole('button', { name: 'Add Standard ticket' }))
   await user.click(ctas(/Book 1 ticket/)[0])
 
-  expect(await screen.findByText('Checkout opens in the next update')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Reserve ticket' })).toBeInTheDocument()
   expect(router.state.location.pathname).toBe('/checkout')
   expect(router.state.location.search).toBe(`?event=${EVENT.slug}&t=t-std%3A1`)
   expect(screen.getByText('Total for 1 ticket')).toBeInTheDocument()
@@ -201,4 +221,21 @@ test('an unknown event shows the not-found page', async () => {
   })
   renderRoute('/e/nope')
   expect(await screen.findByRole('heading', { name: "We couldn't find that page" })).toBeVisible()
+})
+
+test('tiers show sold out and only-N-left from inventory, with the hold note', async () => {
+  renderEvent({
+    tiers: [
+      tier('t-std', 'Standard', 49900, { remaining: 3, low_stock: true }),
+      tier('t-couch', 'Couch', 89900, { sale_state: 'sold_out', remaining: 0, low_stock: false }),
+      tier('t-pit', 'Pit', 99900, { remaining: 400, low_stock: false }),
+    ],
+  })
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.getByText('Only 3 left')).toBeInTheDocument()
+  expect(screen.getByText('Sold out')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add Couch ticket' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Only 400 left/)).not.toBeInTheDocument()
+  // Under both CTAs (mobile bar and desktop panel).
+  expect(screen.getAllByText('We hold your seats for 10 minutes while you pay')).toHaveLength(2)
 })

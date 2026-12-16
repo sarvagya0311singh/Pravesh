@@ -18,12 +18,20 @@ export class ApiUnreachableError extends Error {
 export class ApiError extends Error {
   readonly status: number
   readonly fields: Record<string, string>
+  /** The whole error body, for extra fields such as `order_id`. */
+  readonly body: Record<string, unknown>
 
-  constructor(status: number, message: string, fields: Record<string, string> = {}) {
+  constructor(
+    status: number,
+    message: string,
+    fields: Record<string, string> = {},
+    body: Record<string, unknown> = {},
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.fields = fields
+    this.body = body
   }
 }
 
@@ -36,8 +44,9 @@ interface ValidationIssue {
 
 /** Turn a FastAPI error body into a message and per-field messages. */
 function parseError(status: number, body: unknown): ApiError {
-  const detail = (body as { detail?: unknown } | null)?.detail
-  if (typeof detail === 'string') return new ApiError(status, detail)
+  const raw = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
+  const detail = raw.detail
+  if (typeof detail === 'string') return new ApiError(status, detail, {}, raw)
   if (Array.isArray(detail)) {
     const fields: Record<string, string> = {}
     for (const issue of detail as ValidationIssue[]) {
@@ -46,9 +55,9 @@ function parseError(status: number, body: unknown): ApiError {
         fields[field] = (issue.msg ?? 'Check this field.').replace(/^Value error, /, '')
       }
     }
-    return new ApiError(status, 'Check the highlighted fields.', fields)
+    return new ApiError(status, 'Check the highlighted fields.', fields, raw)
   }
-  return new ApiError(status, FALLBACK_MESSAGE)
+  return new ApiError(status, FALLBACK_MESSAGE, {}, raw)
 }
 
 /**
@@ -58,7 +67,12 @@ function parseError(status: number, body: unknown): ApiError {
  */
 export async function apiFetch<T>(
   path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: {
+    method?: string
+    body?: unknown
+    signal?: AbortSignal
+    headers?: Record<string, string>
+  } = {},
 ): Promise<T> {
   const isForm = options.body instanceof FormData
   const hasJson = options.body !== undefined && !isForm
@@ -72,6 +86,7 @@ export async function apiFetch<T>(
       headers: {
         Accept: 'application/json',
         ...(hasJson && { 'Content-Type': 'application/json' }),
+        ...options.headers,
       },
       body: isForm
         ? (options.body as FormData)
