@@ -174,3 +174,17 @@
     animation: none !important;
   }
 }
+
+/*
+ * Press feedback for custom pressables (DESIGN.md "Motion"): colour changes over 200ms,
+ * scale to 0.97 over 160ms while pressed. Disabled controls don't react.
+ */
+@utility press {
+  transition-property: transform, color, background-color, border-color, opacity;
+  transition-duration: var(--pv-color-duration);
+  transition-timing-function: var(--pv-ease-out);
+  &:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(0.97);
+    transition-duration: var(--pv-press-duration);
+  }
+}

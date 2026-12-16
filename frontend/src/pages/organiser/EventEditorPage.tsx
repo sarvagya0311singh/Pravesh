@@ -1,4 +1,4 @@
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, ExternalLink } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
@@ -9,6 +9,7 @@ import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
 import { PromoSection } from '@/components/organiser/PromoSection'
 import { StatusChip } from '@/components/organiser/StatusChip'
 import { TiersSection } from '@/components/organiser/TiersSection'
+import { buttonVariants } from '@/components/ui/button'
 import { useEvent, useEventMutation } from '@/hooks/useEvents'
 import { formatEventDateTime } from '@/lib/datetime'
 import { errorMessage } from '@/lib/errors'
@@ -73,6 +74,16 @@ function Editor({ event }: { event: EventDetail }) {
           </div>
         </div>
         <div className="flex gap-2">
+          <a
+            href={`/e/${event.slug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ variant: 'ghost' })}
+          >
+            <ExternalLink aria-hidden />
+            Preview
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
           {event.status === 'draft' && (
             <>
               <ConfirmButton
