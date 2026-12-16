@@ -17,6 +17,9 @@ import { NewEventPage } from '@/pages/organiser/NewEventPage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
+import { ScanEventsPage } from '@/pages/scanner/ScanEventsPage'
+import { ScannerPage } from '@/pages/scanner/ScannerPage'
+import { StaffAcceptPage } from '@/pages/scanner/StaffAcceptPage'
 
 export const routes: RouteObject[] = [
   { path: '/', element: <DiscoverPage /> },
@@ -34,6 +37,10 @@ export const routes: RouteObject[] = [
       { path: '/checkout', element: <CheckoutPage /> },
       { path: '/tickets', element: <MyTicketsPage /> },
       { path: '/tickets/:ticketId', element: <TicketPage /> },
+      // Check-in (D-056): anyone may open these; the API decides which events they can scan.
+      { path: '/scan', element: <ScanEventsPage /> },
+      { path: '/scan/:eventId', element: <ScannerPage /> },
+      { path: '/staff/accept', element: <StaffAcceptPage /> },
     ],
   },
   {

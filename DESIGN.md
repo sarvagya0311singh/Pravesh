@@ -400,12 +400,26 @@ Mobile-first at 390px with the full cinema mood: the marquee hero, Playfair titl
 ### Organiser dashboard
 Desktop-first, dense and quieter. Instrument Sans does almost all the work; Playfair appears only for the event's name in a page header. Gold is rarer: the one primary action per view and selected nav items. Prices in tables are Ivory and tabular, not Bulb Light. 14px body, 13px tables with 40px rows, Card panels with hairline dividers, no hero art and no bulbs. Status uses the signal colours as small text labels with a dot (Signal Green "On sale", Urgency Orange "Almost sold out", Signal Red "Cancelled").
 
+**Check-in staff panel** (event editor, right column, published and cancelled events): an "Email address" field with an outline "Send invite" button, a Signal Green "Invite sent to …" line, then "On the door team" (name and email, ghost "Remove" behind a confirm) and "Pending invites" (email, "Expires Wed, 23 Dec" or Signal Red "Expired: send a new invite", ghost "Cancel invite"). A ghost "Open scanner" button sits beside "Preview" in the header of published events.
+
 ### Check-in scanner (PWA)
-Full-screen camera, used in a dark venue by staff in a hurry. A minimal top bar (event name, count "312 / 450 checked in"). The camera fills the screen with a thin Ivory viewfinder. Results take over the whole screen and are unmistakable from arm's length:
-- **Valid:** Signal Green fill, Lobby Black text, large check icon (96px), "Valid", the ticket holder's name and tier in 28px+ type.
-- **Already used:** Signal Red fill, Lobby Black text, large cross icon, "Already used", with when and at which gate it was first scanned.
-- **Invalid:** Signal Red fill, "Not a valid ticket", plus the reason ("Different event", "Refunded").
-- Results show until the next tap (or 3s for valid), and each also gives a distinct vibration. Never rely on colour alone: the icon and the word always come with it.
+Full-screen camera, used in a dark venue by staff in a hurry (`/scan/:eventId`, Milestone 8).
+- **Top bar** (56px, Lobby Black at 90%): a 44px back chevron to the event list, the event name (16px semibold, truncated), and the count on the right ("312 / 450" Ivory semibold, tabular, then "checked in" Muted), announced politely.
+- **Camera** fills the rest, with a thin (2px) Ivory viewfinder square (72vw, at most 320px, 16px radius) and "Point at the ticket's QR code" below it. If the camera can't start (permission blocked, plain http, no camera), the viewfinder is replaced by a camera icon and one sentence that says why and that codes can still be typed.
+- **Controls** along the bottom, above the safe area: Torch (only where the phone supports it), Type code, Last scans. Each is a 56px icon-over-label button in Secondary text, Gold Text when on (`aria-pressed`).
+- **Type code** opens a Card panel with a "Ticket code" field: 48px tall, 22px monospace semibold with 0.12em tracking, formatted to `XXXX-XXXX` while typing (look-alikes O→0, I/L→1), and a gold "Check in" button that is enabled only for a complete code.
+- **Last scans:** the last 10 scans as rows of the result word (Signal Green "Checked in", Signal Red otherwise, Ivory "Check-in undone"), with the code, tier and who scanned it in Muted 13px, and the time on the right.
+- **Offline:** a Signal Red bar under the top bar with Lobby Black text and a no-wifi icon: "No connection, scans can't be checked". Nothing is sent and no result is ever guessed.
+- **Outside the scan window** (12 hours before the start to 6 hours after the end) there is no camera, just "Check-in isn't open" and when it opens or closed.
+
+Results take over the whole screen and are unmistakable from arm's length:
+- **Valid:** Signal Green fill, Lobby Black text, a 96px check icon, "Valid" at 56px bold, then the guest's first name and the tier at 28px semibold, and the ticket code in monospace. It clears itself after 3 seconds.
+- **Already used:** Signal Red fill, Lobby Black text, a 96px cross icon, "Already used", and "Checked in at 7:42 PM IST by Ravi" (the staff member's display name; the time is in the event's zone). Organisers and admins also get an outlined "Undo check-in" button here.
+- **Not valid:** Signal Red fill, "Not a valid ticket", plus the reason: "Refunded", "Event cancelled", "Different event", or "Not a Pravesh ticket, or the code is wrong".
+- **Couldn't check** (no connection, check-in closed, too many scans): the Raised surface, Ivory text, a warning-triangle icon, "Couldn't check this ticket" and the message. It's not a verdict on the ticket, so it isn't red or green.
+- Red and neutral results stay until tapped anywhere (or "Tap to scan the next ticket" at the bottom, focused for keyboards). The same QR is ignored for 3 seconds after a result is shown and after it is dismissed, so one ticket held in front of the camera isn't scanned twice.
+- Vibration: one short pulse (120ms) for valid, three long pulses for anything else (where supported; iPhones don't vibrate from the web). Never rely on colour alone: the icon and the word always come with it.
+- **Installable** as "Pravesh Scanner": Lobby Black theme and background colour, and an icon of a Marquee Gold ticket stub with a Lobby Black check on Lobby Black (`frontend/public/pwa-*.png`).
 
 ## Content rules
 

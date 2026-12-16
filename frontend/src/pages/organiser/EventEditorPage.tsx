@@ -1,4 +1,4 @@
-import { ChevronLeft, ExternalLink } from 'lucide-react'
+import { ChevronLeft, ExternalLink, ScanLine } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
@@ -7,6 +7,7 @@ import { CoverSection } from '@/components/organiser/CoverSection'
 import { EventDetailsForm } from '@/components/organiser/EventDetailsForm'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
 import { PromoSection } from '@/components/organiser/PromoSection'
+import { StaffSection } from '@/components/organiser/StaffSection'
 import { StatusChip } from '@/components/organiser/StatusChip'
 import { TiersSection } from '@/components/organiser/TiersSection'
 import { buttonVariants } from '@/components/ui/button'
@@ -74,6 +75,12 @@ function Editor({ event }: { event: EventDetail }) {
           </div>
         </div>
         <div className="flex gap-2">
+          {event.status === 'published' && (
+            <Link to={`/scan/${event.id}`} className={buttonVariants({ variant: 'ghost' })}>
+              <ScanLine aria-hidden />
+              Open scanner
+            </Link>
+          )}
           <a
             href={`/e/${event.slug}`}
             target="_blank"
@@ -150,6 +157,7 @@ function Editor({ event }: { event: EventDetail }) {
         </div>
         <aside className="flex flex-col gap-6">
           <CoverSection event={event} disabled={locked} />
+          {event.status !== 'draft' && <StaffSection event={event} disabled={locked} />}
           {event.status === 'draft' && (
             <section className="rounded-lg border border-border bg-card p-5">
               <h2 className="text-[17px] font-semibold">Before you publish</h2>
