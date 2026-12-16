@@ -24,6 +24,8 @@ colors:
   text-soldout: "#7E786E"
   bar: "#15120D"
   cta-disabled: "#221C16"
+  qr-ink: "#000000"
+  qr-paper: "#FFFFFF"
 typography:
   poster-title:
     fontFamily: "Playfair Display Variable, ui-serif, Georgia, serif"
@@ -238,6 +240,7 @@ A warm, low-saturation dark palette with one gold voice and three strictly funct
 ### Component surfaces
 - **Stub** (#181512) / **Stub Selected** (#2A2010) / **Stub Sold Out** (#13110E), with **Sold-out Text** (#7E786E): ticket stub states.
 - **Checkout Bar** (#15120D) and **CTA Disabled** (#221C16): the fixed checkout bar and its empty state.
+- **QR Ink** (#000000) on **QR Paper** (#FFFFFF): the QR panel on a ticket, and nothing else. It is the only light surface in the app, because scanners and phone cameras read pure black on white most reliably, even in a dark venue.
 
 Translucent tints are built from tokens with `color-mix()`, never as new hex values: faint gold border = `color-mix(in srgb, var(--pv-gold) 25%, transparent)`, spotlight beam = gold at 7–9%, default stub border = `color-mix(in srgb, var(--pv-text) 8%, transparent)`.
 
@@ -351,6 +354,17 @@ All components are in sentence case, meet the 44px touch target and show press f
 - **Empty state** (nothing selected): the same 56px bar, CTA Disabled (#221C16) fill, Muted Text, centred "Add tickets to continue", `aria-disabled="true"`. Not pressable, with no press feedback.
 - **Loading** (creating the hold): the label changes to "Holding your seats…" with a small spinner. Width stays fixed and the bar isn't pressable.
 - **Below the CTA:** "We hold your seats for 10 minutes while you pay" (Caption, Muted Text, centred, 8px above).
+
+### QR ticket (signature)
+*The ticket you show at the door, made for a phone held in one hand in a dark venue.*
+- **Page:** `/tickets/:id`, a 480px column with a 44px "My tickets" back link and no other chrome.
+- **Stub:** Stub fill, 1.5px border (ivory at 8%), 12px radius. The top part has the tier name (Label, Muted), the **event title** (Playfair 700, 28px), the date and time in the event's zone (Body, Secondary, "Mon, 21 Dec 2026 · 8:00 PM IST") and the venue (Body small, Muted).
+- **Perforation:** a 1.5px dashed hairline across the stub, with a 14px half-circle notch cut into each side.
+- **QR panel:** QR Ink on QR Paper, at most 320px wide, 8px radius, 8px padding, plus the QR's own 4-module quiet zone. Drawn as one crisp-edged SVG path, at error-correction level M. It is never dimmed, tinted or animated.
+- **Below the QR:** "Ticket code" (Label, Muted) over the code in a 22px monospace, semibold, with 0.12em tracking and `select-all`. On the right, the status as an icon and a word: Signal Green "Valid", Muted "Checked in", Signal Red "Not valid".
+- **Void ticket:** no QR. In its place goes a panel with a faint Signal Red tint and border, a ban icon, "This ticket isn't valid" and the reason ("The event was cancelled.").
+- **Tip** (valid only), Body small, Muted, with a sun icon: "Turn your screen brightness up so the door scanner reads it quickly…"
+- **My tickets** (`/tickets`): one stub per event. The top part has the date stub, the event title (Playfair 22px), the time and the venue. Below the perforation is one 64px row per ticket: the tier, the code in monospace, the status label and a chevron. Upcoming events come first; past events follow under "Past events" on the sold-out stub surface.
 
 ### Buttons
 *Tactile and certain; the label says exactly what happens.*

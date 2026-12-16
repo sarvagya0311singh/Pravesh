@@ -73,3 +73,21 @@ export function validateEmail(email: string): string | undefined {
   if (!EMAIL_PATTERN.test(email.trim())) return 'Enter a valid email, like name@example.com.'
   return undefined
 }
+
+// --- Email verification and password reset (D-051) ---------------------------------------
+
+export const verifyEmail = (token: string) =>
+  apiFetch<User>('/api/auth/verify-email', { method: 'POST', body: { token } })
+
+export const resendVerification = () =>
+  apiFetch<{ message: string }>('/api/auth/verify-email/resend', { method: 'POST' })
+
+export const requestPasswordReset = (email: string) =>
+  apiFetch<{ message: string }>('/api/auth/password-reset', { method: 'POST', body: { email } })
+
+export const resetPassword = (body: { token: string; password: string }) =>
+  apiFetch<{ message: string }>('/api/auth/password-reset/confirm', { method: 'POST', body })
+
+/** Shown after "Forgot password?" whatever the API knows, so it never reveals an account. */
+export const RESET_REQUESTED =
+  'If an account exists for that email, we’ve sent a link to reset the password. It works for 1 hour. Check your spam folder if it doesn’t arrive in a few minutes.'

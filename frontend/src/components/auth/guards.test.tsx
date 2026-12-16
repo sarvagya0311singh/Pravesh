@@ -30,7 +30,7 @@ test('protected route renders for a logged-in user', async () => {
   mockApi({ 'GET /api/auth/me': { status: 200, body: BUYER } })
   renderRoute('/account')
   expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument()
-  expect(screen.getByText('asha@example.com')).toBeInTheDocument()
+  expect(screen.getAllByText('asha@example.com')).not.toHaveLength(0)
   expect(screen.getByRole('heading', { name: 'Become an organiser' })).toBeInTheDocument()
 })
 

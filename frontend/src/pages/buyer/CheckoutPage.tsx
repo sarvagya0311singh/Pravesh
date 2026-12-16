@@ -828,18 +828,19 @@ function Confirmed({ order }: { order: Order }) {
           />
         </section>
 
-        <div className="mt-6">
-          <Notice
-            tone="neutral"
-            icon={<Ticket className="size-5" />}
-            title="Your tickets will appear here soon"
-          >
-            We’re getting your QR tickets ready. You’ll find them on this page and in Your orders.
-          </Notice>
-        </div>
+        <p className="mt-6 text-center text-sm text-muted-foreground">
+          Your QR {count === 1 ? 'ticket is' : 'tickets are'} ready, and we’ve emailed{' '}
+          {count === 1 ? 'it' : 'them'} to you too.
+        </p>
 
-        <div className="mt-6 flex flex-col gap-2">
-          <Link to="/account" className={buttonVariants({ size: 'lg', className: 'w-full' })}>
+        <div className="mt-4 flex flex-col gap-2">
+          <Link to="/tickets" className={buttonVariants({ size: 'lg', className: 'w-full' })}>
+            View your {count === 1 ? 'ticket' : 'tickets'}
+          </Link>
+          <Link
+            to="/account"
+            className={buttonVariants({ size: 'lg', variant: 'secondary', className: 'w-full' })}
+          >
             See your orders
           </Link>
           {ev && (

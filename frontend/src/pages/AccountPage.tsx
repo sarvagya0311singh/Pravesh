@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { OrdersList } from '@/components/buyer/OrdersList'
 import { TextField } from '@/components/auth/TextField'
+import { VerifyEmailNotice } from '@/components/auth/VerifyEmailNotice'
 import { Wordmark } from '@/components/layout/Wordmark'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
@@ -83,17 +84,26 @@ export function AccountPage() {
     <div className="min-h-dvh px-5 pt-3 pb-10">
       <header className="mx-auto flex max-w-[640px] items-center justify-between">
         <Wordmark />
-        <Button
-          variant="ghost"
-          disabled={logout.isPending}
-          onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/') })}
-        >
-          {logout.isPending ? 'Logging out…' : 'Log out'}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Link
+            to="/tickets"
+            className="inline-flex min-h-11 press items-center px-2 text-sm font-medium text-text-secondary hover:text-foreground"
+          >
+            My tickets
+          </Link>
+          <Button
+            variant="ghost"
+            disabled={logout.isPending}
+            onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/') })}
+          >
+            {logout.isPending ? 'Logging out…' : 'Log out'}
+          </Button>
+        </div>
       </header>
       <main className="mx-auto mt-6 flex max-w-[640px] flex-col gap-4">
         <h1 className="text-xl leading-[1.3] font-semibold">Your account</h1>
         <FormAlert message={errorMessage(logout.error)} />
+        {!user.email_verified && <VerifyEmailNotice user={user} />}
         <section className="rounded-lg border border-border bg-card p-6">
           <dl className="grid gap-4">
             <div>

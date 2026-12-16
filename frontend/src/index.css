@@ -52,6 +52,9 @@
   --pv-text-soldout: #7e786e; /* sold-out tier name and price */
   --pv-bar: #15120d; /* checkout bar */
   --pv-cta-disabled: #221c16; /* checkout CTA with nothing selected */
+  /* QR panel: pure black on white, the only light surface in the app (scanners need it) */
+  --pv-qr-ink: #000000;
+  --pv-qr-paper: #ffffff;
 
   /* shadcn/ui semantic variables */
   --background: var(--pv-page);
@@ -117,6 +120,8 @@
   --color-hero: var(--pv-hero);
   --color-curtain: var(--pv-curtain);
   --color-stub: var(--pv-stub);
+  --color-qr-ink: var(--pv-qr-ink);
+  --color-qr-paper: var(--pv-qr-paper);
   --color-stub-selected: var(--pv-stub-selected);
   --color-stub-soldout: var(--pv-stub-soldout);
   --color-text-soldout: var(--pv-text-soldout);

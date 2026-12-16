@@ -85,6 +85,12 @@ export function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           error={errors.password ?? server.password}
         />
+        <Link
+          to="/forgot-password"
+          className="-mt-2 inline-flex min-h-11 items-center self-end text-sm font-medium text-gold-text hover:underline"
+        >
+          Forgot password?
+        </Link>
         <Button type="submit" size="lg" className="mt-2 w-full" disabled={login.isPending}>
           {login.isPending ? 'Logging in…' : 'Log in'}
         </Button>

@@ -390,7 +390,10 @@ test('paying opens Checkout and waits for the server to confirm', async () => {
 
   const heading = await screen.findByRole('heading', { name: 'You’re in!' }, { timeout: 8_000 })
   expect(heading).toHaveFocus()
-  expect(screen.getByText('Your tickets will appear here soon')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'View your tickets' })).toHaveAttribute(
+    'href',
+    '/tickets',
+  )
   expect(screen.getByText('Paid for 2 tickets')).toBeInTheDocument()
   expect(readsAfterVerify).toBeGreaterThanOrEqual(3)
   // The browser never told the server "paid"; only verify (a server-side check) was sent.
@@ -448,6 +451,10 @@ test('a paid order shows the confirmation', async () => {
   })
   renderRoute('/checkout?order=o1')
   expect(await screen.findByRole('heading', { name: 'You’re in!' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'View your tickets' })).toHaveAttribute(
+    'href',
+    '/tickets',
+  )
   expect(screen.getByRole('link', { name: 'See your orders' })).toHaveAttribute('href', '/account')
   expect(screen.queryByRole('timer')).not.toBeInTheDocument()
 })

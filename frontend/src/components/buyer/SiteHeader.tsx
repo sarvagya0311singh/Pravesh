@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 const navLink =
   'press inline-flex min-h-11 items-center px-2 text-sm font-medium text-text-secondary hover:text-foreground'
 
-/** Buyer header: the wordmark, then Log in or Account (and Organiser for organisers). */
+/** Buyer header: the wordmark, then Log in, or My tickets and Account (and Organiser). */
 export function SiteHeader({ className }: { className?: string }) {
   const { user, isLoading } = useAuth()
   const location = useLocation()
@@ -25,6 +25,9 @@ export function SiteHeader({ className }: { className?: string }) {
                   Organiser
                 </Link>
               )}
+              <Link to="/tickets" className={navLink}>
+                My tickets
+              </Link>
               <Link to="/account" className={navLink}>
                 Account
               </Link>
