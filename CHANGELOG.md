@@ -5,6 +5,64 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (3)
+
+Milestone 4: public event pages (two commits: backend, then web).
+- **Decisions:** recorded D-030 (D-025, D-029 and the DESIGN.md layout assumptions approved), D-031 (public catalogue and event page) and D-032 (demo data) from the planning chat, plus D-033 for the builder's choices. One of those choices: the demo login is `demo-organiser@example.com`, because the register and login email check refuses `.local` addresses.
+- **Backend:**
+  - Public API in `app/modules/events/public.py` and `public_router.py`:
+    - `GET /api/events`: published events that haven't ended, soonest first. Filters: city (ignores case), category, from/to (the event's local date) and `q` (title or venue, literal text). Keyset cursor pages of 20.
+    - `GET /api/events/filters`: cities and categories for the chips.
+    - `GET /api/events/{slug}`: published and cancelled events. A draft is visible only to its owner or an admin, as a preview; anyone else gets 404.
+    - Each tier has a computed `sale_state`. Cards carry the lowest price on sale.
+    - No promo codes, organiser details, quantities or event ids in public responses.
+  - Migration `3d404b91d070`: a (status, starts_at) index replacing the status index. It round-trips, and `alembic check` is clean.
+  - Identity: new public dependency `OptionalUser` (for the draft preview), and `service.upsert_organiser` (used only by the seed).
+  - `make seed` (`app/seed.py`), development only:
+    - creates or refreshes the demo organiser (prints a fresh password each run) and 7 demo events: 5 published in different cities and categories, one draft and one cancelled;
+    - one tier has a future sale start, and two events get drawn covers;
+    - it is idempotent (stable tier ids, dates move forward) and refuses when `APP_ENV=production`.
+  - Tests: 18 new (81 in total). They cover:
+    - the listing rules (drafts, cancelled and ended events excluded; events under way included; soonest first);
+    - each filter and search (including `%` and `_` treated as literal text);
+    - the local-date edge (00:30 IST counts on its own day);
+    - stable pagination with 10 events at the same start time and an event added between page loads; a bad cursor gives 422;
+    - filter options; prices from on-sale tiers only;
+    - the draft returning 404 for anon, buyer and other organisers, and visible to its owner and admins;
+    - cancelled and ended event pages;
+    - the local times on the event page;
+    - no leaks (promo code, email, ids, the word "organiser") across all three endpoints;
+    - sale-state edges to the second;
+    - the seed being idempotent, only the latest password working, and the seed refusing in production.
+  - The shared logged-in client fixture moved from `test_events.py` to `conftest.py`.
+  - Mutation check: I made drafts visible, kept ended events in the listing, moved the sale-end edge, and priced from tiers not on sale, one at a time. A test failed each time.
+- **Web (`frontend/`):**
+  - `/` Discover: search (300ms debounce), city, category and date-preset chips (filters live in the URL), and poster cards (cover or a small static marquee, date stub, Playfair title, local time, venue and city, "From ₹X"). Static loading placeholders, empty and error states, and "Show more events". The old placeholder home is gone; the header now holds Log in, or Account (plus Organiser for organisers).
+  - `/e/:slug`: the event page.
+    - The marquee hero has twinkling bulbs in two groups (steady with reduced motion), flat spotlights or a darkened cover, the curtain with its gold stage edge, 44px back and share buttons, and the category chip. Share uses the Web Share API, otherwise copies the link and shows "Link copied".
+    - Below it: the date stub, title, local time with "Until", the venue linked to Google Maps, and the description.
+    - Ticket stubs have notches, a perforation, Add / stepper, and "On sale <date>" or "Sales ended" states. The 4-ticket limit applies across tiers, with a note when reached.
+    - The checkout bar names the count and total. At ≥1024px it becomes a sticky side panel.
+    - Cancelled, ended and draft-preview banners.
+  - `/checkout`: a placeholder (login required) showing the selection and total, with "Checkout opens in the next update".
+  - A not-found page for unknown events and paths. `document.title` on every new page.
+  - A "Preview" link in the organiser editor.
+  - New `press` utility (0.97 scale / 160ms). `lib/catalogue.ts`, `lib/selection.ts` (selection carried in `?t=<tier>:<n>` and checked when read), `lib/dateRanges.ts`, and new date helpers.
+  - Tests: 20 new (61 in total). They cover:
+    - the selection rules and a tampered URL;
+    - the date presets and date formats;
+    - the event page: the CTA label and total, the limit of 4 across tiers with its note, not-on-sale tiers showing their state, the cancelled and ended banners with no booking controls;
+    - logged-out Book going to login with the return path, and the selection kept on return; logged-in Book reaching the checkout placeholder; the 404 page;
+    - Discover cards and the city filter; the empty state.
+  - Mutation check: I raised the limit to 5, let tiers not on sale be added, and dropped the cross-tier count, one at a time. Tests failed each time.
+- **Verified:** `make lint` and `make test` pass. `make seed` ran twice on the dev database (7 created, then 7 refreshed). A real browser run at 390×844 and 1440×900 checked:
+  - Discover and the event pages, with and without a cover, plus the cancelled event;
+  - logged out, Book 2 → login → back on the event with 2 × Couch still selected → checkout placeholder;
+  - the draft preview as its owner; the 404 page.
+  
+  Screenshots were reviewed. They led to fixes for the stepper touching the notch, the time line wrapping, and the demo covers drawing a second curtain. Afterwards I removed my first demo data (the `@pravesh.local` organiser and its events and covers) and re-seeded under the new email.
+- Files: `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`, `README.md`, `Makefile`, `backend/app/modules/events/{public,public_router,models,schemas}.py`, `backend/app/modules/identity/{__init__,dependencies,service}.py`, `backend/app/seed.py`, `backend/app/main.py`, `backend/migrations/versions/3d404b91d070_public_listing_index.py`, `backend/tests/{conftest,test_events,test_public_events}.py`, `frontend/**`.
+
 ## 2026-12-16 · Account B · main (2)
 
 Milestone 3: events and ticket tiers, organiser side (two commits: backend, then web).

@@ -8,13 +8,14 @@
 FRONTEND_PORT ?= $(or $(shell sed -n 's/^FRONTEND_PORT=//p' .env 2>/dev/null),5180)
 API_PORT ?= $(or $(shell sed -n 's/^API_PORT=//p' .env 2>/dev/null),8000)
 
-.PHONY: help up down migrate create-admin backend worker frontend install test test-backend test-frontend lint lint-backend lint-frontend
+.PHONY: help up down migrate seed create-admin backend worker frontend install test test-backend test-frontend lint lint-backend lint-frontend
 
 help:
 	@echo "make up        Start Postgres and Redis (docker compose)"
 	@echo "make down      Stop Postgres and Redis (data is kept)"
 	@echo "make install   Install backend and frontend dependencies"
 	@echo "make migrate   Apply database migrations"
+	@echo "make seed      Add demo events and a demo organiser (development only; prints the password)"
 	@echo "make create-admin EMAIL=you@example.com [ADMIN_NAME=\"Your Name\"]"
 	@echo "               Create an admin, or promote an existing user to admin"
 	@echo "make backend   Run the API with auto-reload on http://localhost:$(API_PORT)"
@@ -35,6 +36,9 @@ install:
 
 migrate:
 	cd backend && uv run alembic upgrade head
+
+seed:
+	cd backend && uv run python -m app.seed
 
 create-admin:
 	@test -n "$(EMAIL)" || (echo 'Usage: make create-admin EMAIL=you@example.com [ADMIN_NAME="Your Name"]'; exit 1)

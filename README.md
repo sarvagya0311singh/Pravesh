@@ -82,7 +82,24 @@ make create-admin EMAIL=you@example.com ADMIN_NAME="Your Name"
 
 If the email already has an account, it is promoted to admin. Otherwise a new admin account is created.
 
-**Create and publish an event.** On your account page, choose "Become an organiser", then "Open the organiser dashboard" (or go to http://localhost:5180/organiser). The steps are: "Create event" → fill in the details → add ticket tiers (prices in rupees) → optionally upload a cover and add promo codes → "Publish event".
+**Demo data.** To fill the site with sample events, run:
+
+```bash
+make seed
+```
+
+It creates a demo organiser and seven events in different cities: five on sale, one draft and one cancelled. It prints the login, for example:
+
+```
+  Demo organiser: demo-organiser@example.com
+  Password:       (a new random password)
+```
+
+Log in with those at http://localhost:5180/login, then open http://localhost:5180/organiser. The password changes every time you run `make seed`, so use the latest one. Running it again doesn't add duplicates: it refreshes the same events and moves their dates forward so they stay upcoming. It only works in development (it refuses when `APP_ENV=production`).
+
+**Browse as a buyer.** http://localhost:5180 lists what's on. Open an event, add up to 4 tickets and press "Book". You're asked to log in if needed, and after logging in you come back to the event with the same tickets selected. Checkout itself (holds and payment) comes in the next milestone.
+
+**Create and publish an event.** On your account page, choose "Become an organiser", then "Open the organiser dashboard" (or go to http://localhost:5180/organiser). The steps are: "Create event" → fill in the details → add ticket tiers (prices in rupees) → optionally upload a cover and add promo codes → "Publish event". Use "Preview" in the editor to see the public page, even for a draft (only you and admins can see a draft).
 
 **Uploaded cover images in development** are stored in `media/` at the repo root (git-ignored, one folder per event under `media/covers/`) and served at `http://localhost:5180/media/...`. Treat it like the database: if you reset the database, delete `media/` too (deleting only `media/` leaves events pointing at missing images). Each machine has its own `media/` folder, like its own database.
 

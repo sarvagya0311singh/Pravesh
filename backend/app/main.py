@@ -14,6 +14,7 @@ from app.core.errors import install_error_handlers
 from app.core.origin_check import OriginCheckMiddleware
 from app.core.redis import redis_client
 from app.core.storage import MEDIA_URL_PREFIX
+from app.modules.events.public_router import router as public_events_router
 from app.modules.events.router import router as events_router
 from app.modules.identity.router import auth_router, me_router
 
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(events_router)
+    app.include_router(public_events_router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

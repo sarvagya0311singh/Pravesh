@@ -89,6 +89,25 @@ async def become_organiser(db: AsyncSession, user: User, organiser_name: str) ->
     return user
 
 
+async def upsert_organiser(
+    db: AsyncSession, *, email: str, name: str, organiser_name: str, password: str
+) -> tuple[User, bool]:
+    """Used only by the development seed (D-032): create an organiser account, or reset an
+    existing one's password and organiser name. Returns (user, created)."""
+    user = await get_user_by_email(db, email)
+    created = user is None
+    if user is None:
+        user = User(email=email.lower(), name=name, role=Role.ORGANISER)
+        db.add(user)
+    elif user.role == Role.BUYER:
+        user.role = Role.ORGANISER
+    user.organiser_name = organiser_name
+    user.password_hash = await hash_password_async(password)
+    await db.commit()
+    await db.refresh(user)
+    return user, created
+
+
 async def create_or_promote_admin(
     db: AsyncSession, *, email: str, name: str | None, password: str | None
 ) -> tuple[User, bool]:

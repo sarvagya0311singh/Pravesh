@@ -7,7 +7,7 @@ Responses carry both the UTC instant and the local time, plus the time zone (D-0
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -259,3 +259,66 @@ class EventOut(EventSummary):
     updated_at: datetime
     tiers: list[TierOut]
     promo_codes: list[PromoOut]
+
+
+# --- Public responses (D-031) ------------------------------------------------------------
+# Only what the buyer pages need: no promo codes, no organiser details, no event id.
+# Inventory (Milestone 5) will add an optional `remaining` to PublicTier.
+
+
+class PublicTier(BaseModel):
+    id: uuid.UUID  # needed to put the tier in a basket
+    name: str
+    description: str
+    price_paise: int
+    sale_state: Literal["on_sale", "not_started", "ended"]
+    sale_starts_at: datetime | None
+    sale_starts_at_local: datetime | None
+    sale_ends_at: datetime | None
+    sale_ends_at_local: datetime | None
+
+
+class PublicEventCard(BaseModel):
+    slug: str
+    title: str
+    category: Category
+    venue_name: str
+    city: str
+    timezone: str
+    starts_at: datetime
+    starts_at_local: datetime
+    ends_at: datetime
+    cover_url: str | None
+    price_from_paise: int | None  # lowest price on sale now; None when nothing is on sale
+    sale_opens_at: datetime | None  # set when nothing is on sale yet but will be
+
+
+class PublicEventPage(BaseModel):
+    items: list[PublicEventCard]
+    next_cursor: str | None
+
+
+class PublicFilters(BaseModel):
+    cities: list[str]
+    categories: list[Category]
+
+
+class PublicEvent(BaseModel):
+    slug: str
+    title: str
+    category: Category
+    description: str
+    venue_name: str
+    venue_address: str
+    city: str
+    timezone: str
+    starts_at: datetime
+    starts_at_local: datetime
+    ends_at: datetime
+    ends_at_local: datetime
+    status: EventStatus
+    has_ended: bool
+    is_preview: bool  # a draft shown to its owner or an admin
+    cover_url: str | None
+    price_from_paise: int | None
+    tiers: list[PublicTier]

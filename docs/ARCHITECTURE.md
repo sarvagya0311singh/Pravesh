@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 3** (accounts and roles; organiser events, ticket tiers, promo codes, cover images). Last updated 2026-12-16.
+Status: **Milestone 4** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed). Last updated 2026-12-16.
 
 ## Tech stack
 
@@ -53,7 +53,7 @@ One FastAPI app split into modules. Modules call each other only through public 
 
 ## Identity module (Milestone 2)
 
-Everything lives in `backend/app/modules/identity/` (`models`, `schemas`, `service`, `router`, `dependencies`, `google`, `security`, `cli`, `jobs`). Other modules use only its public dependencies: `CurrentUser` / `current_user` (401) and `require_role(...)` (403), imported from `app.modules.identity`.
+Everything lives in `backend/app/modules/identity/` (`models`, `schemas`, `service`, `router`, `dependencies`, `google`, `security`, `cli`, `jobs`). Other modules use only its public dependencies: `CurrentUser` / `current_user` (401), `OptionalUser` / `optional_user` (the user or None; for public pages that show a little more to some people) and `require_role(...)` (403), imported from `app.modules.identity`.
 
 Tables (D-019 conventions: UUIDv7 keys, timestamptz in UTC):
 - `users`: email (unique, lower-case, CHECK), `password_hash` (null for Google-only users), name, role (`buyer`/`organiser`/`admin`, varchar + CHECK), `organiser_name`, `email_verified_at`, `is_active`, timestamps.
@@ -66,11 +66,11 @@ Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/lo
 - **CSRF:** `OriginCheckMiddleware` (`app/core/origin_check.py`) rejects any non-GET/HEAD/OPTIONS request whose `Origin` is missing or not in `CORS_ORIGINS`. Server-to-server endpoints (the Razorpay webhook) will be exempted by path.
 - **Google flow (D-023):** `/google/login` stores {nonce, PKCE verifier} in Redis under a random state (10 minutes) and sets the same state in a short cookie, then redirects to Google. `/google/callback` requires query state = cookie state and deletes it from Redis (single use), exchanges the code with the verifier, verifies the ID token (signature from Google's JWKS, issuer, audience, expiry, nonce), then finds the linked user, links an existing user only if the email is verified, or creates a new one. Success sets the session cookie and redirects to `FRONTEND_URL/account`; failure redirects to `/login?error=google&reason=...`.
 - **Admins:** only via `make create-admin EMAIL=...` (creates, or promotes an existing user).
-- **Frontend:** `useAuth()` reads `GET /api/auth/me` through TanStack Query (null when 401); `RequireAuth` and `RequireRole` route wrappers redirect to `/login` (remembering where to return) or show a "this page is for organisers" message. Pages: `/`, `/login`, `/register`, `/account`, `/organiser` (placeholder), `/health`.
+- **Frontend:** `useAuth()` reads `GET /api/auth/me` through TanStack Query (null when 401); `RequireAuth` and `RequireRole` route wrappers redirect to `/login` (remembering where to return) or show a "this page is for organisers" message. Pages: `/login`, `/register`, `/account`, `/health` (the buyer and organiser pages are listed under the events module).
 
 ## Events module (Milestone 3)
 
-Everything lives in `backend/app/modules/events/` (`models`, `schemas`, `service`, `router`, `images`, `timeutil`). It uses only identity's public dependencies (`require_role(ORGANISER, ADMIN)`, the `User` type) and never queries identity's tables.
+Everything lives in `backend/app/modules/events/` (`models`, `schemas`, `service`, `router`, `public`, `public_router`, `images`, `timeutil`). It uses only identity's public dependencies (`require_role(ORGANISER, ADMIN)`, `OptionalUser`, the `User` type) and never queries identity's tables.
 
 Tables (D-026, D-027; money in paise, times in UTC):
 - `events`: organiser_id (FK users, RESTRICT), slug (unique), title, description, category (varchar + CHECK), venue_name, venue_address, city, timezone, starts_at, ends_at (CHECK ends > starts), capacity (CHECK 1–100,000), cover_image_key, status (draft/published/cancelled + CHECK), published_at, cancelled_at, timestamps. Indexes on organiser_id, status, starts_at.
@@ -85,6 +85,29 @@ Organiser API, all under `/api/organiser/events` and returning the full event af
 - **Cover images (D-028b):** `images.process_cover` lets Pillow detect the real format (JPEG/PNG/WebP only), refuses decompression bombs, applies EXIF rotation, re-encodes to WebP (max 1600px wide) from pixels only (no metadata), and the key is `covers/<event id>/<random>.webp`. Files are saved via the `Storage` interface (`app/core/storage.py`): `LocalStorage` writes under `media/` and the API serves `/media` (proxied by Vite in development). A cloud storage class comes at deployment.
 - **Errors:** services raise `NotFoundError` / `ForbiddenError` / `ConflictError` / `RuleError` / `FieldError` (`app/core/errors.py`), mapped to 404/403/409/422 in one place.
 - **Frontend:** `/organiser` (dense events table), `/organiser/events/new`, `/organiser/events/:id` (details form, cover upload, tiers with a live capacity check and reordering, promo codes, a publish checklist, and Publish / Cancel / Delete with confirmation), all behind `RequireRole(organiser, admin)`. Prices are typed in rupees and sent as paise (`lib/money.ts`).
+
+### Public catalogue (Milestone 4, D-031)
+
+No login needed; `public.py` holds the queries, `public_router.py` the endpoints under `/api/events`:
+- `GET /api/events`: published events that haven't ended, soonest first. Filters: `city` (ignores case), `category`, `from`/`to` (the event's own local date), and `q` (title or venue, literal text). Keyset pagination on (starts_at, id), 20 per page, with `next_cursor`. Each card carries `price_from_paise` (the lowest price on sale now) and `sale_opens_at`.
+- `GET /api/events/filters`: cities and categories with upcoming events (the filter chips).
+- `GET /api/events/{slug}`: a published or cancelled event with its tiers in order. A draft is shown only to its owner or an admin (`is_preview`); anyone else gets 404.
+- Each tier has a computed `sale_state`: `on_sale`, `not_started` or `ended`. A sale with no end closes when the event starts; nothing is on sale for a cancelled event. Inventory adds `remaining` (and sold out) in Milestone 5; the frontend already treats unknown states as unavailable.
+- Public responses never include promo codes, organiser details, quantities, capacity or the event id. A test checks this.
+
+**Demo data (D-032, D-033):** `make seed` runs `app/seed.py`, which creates or refreshes the demo organiser (`demo-organiser@example.com`, with a new password printed on each run) and seven `demo-…` events: five published, one draft and one cancelled. It refuses to run with `APP_ENV=production`.
+
+### Buyer pages (Milestone 4)
+
+- `/`: Discover. Search, filter chips (city, category, date presets) and poster cards with the date stub and "From ₹X". Filters live in the URL. Infinite query with "Show more events".
+- `/e/:slug`: the event page (the DESIGN.md reference screen):
+  - The marquee hero: bulbs that twinkle and stop for reduced motion, spotlights or a darkened cover, the curtain, back and share buttons.
+  - The date stub, title and time, the venue linked to Google Maps, and the description.
+  - Ticket stubs, plus the checkout bar on mobile or a sticky side panel at ≥1024px.
+  - Selection is client-side (`lib/selection.ts`, at most 4 tickets). "Book N tickets" goes to `/login` (returning with the selection in `?t=<tier>:<n>`) or to `/checkout`.
+  - Cancelled events, ended events and draft previews each show their own banner.
+- `/checkout`: a placeholder (login required) showing the selection and total. Real checkout is Milestone 5.
+- A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
 
 ## Key flows
 
@@ -113,6 +136,7 @@ backend/            uv project (Python 3.14)
                     errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
   app/modules/      identity (Milestone 2), events (Milestone 3); booking, tickets, notify (empty for now)
+  app/seed.py       `make seed` demo data (development only; composes identity and events)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup cron)
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
@@ -128,4 +152,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Public event pages (Milestone 4); inventory counters, holds and checkout (Milestone 5, D-014).
+Inventory counters, holds, promo application and checkout (Milestone 5, D-014, D-016).

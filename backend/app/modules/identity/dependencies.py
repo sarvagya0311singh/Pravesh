@@ -37,6 +37,18 @@ async def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+async def optional_user(
+    db: DbSession,
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> User | None:
+    """The logged-in user, or None for visitors (for public pages that show a little more
+    to some people, e.g. an organiser previewing their own draft). Never raises."""
+    return await service.user_for_token(db, token) if token else None
+
+
+OptionalUser = Annotated[User | None, Depends(optional_user)]
+
+
 def require_role(*roles: Role) -> Callable[[User], Awaitable[User]]:
     """A dependency that allows only the listed roles (403 otherwise). Roles are not
     hierarchical: list every role that should pass, e.g. require_role(ORGANISER, ADMIN)."""

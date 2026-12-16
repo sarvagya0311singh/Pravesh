@@ -1,59 +1,22 @@
 """Organiser events API: ownership, validation, publishing, time zones, covers, tiers, promos."""
 
 import io
-from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from PIL import Image
 from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
-from app.main import app
 from app.modules.events.models import Event
-from app.modules.identity import service as identity_service
-from tests.conftest import ORIGIN
+from tests.conftest import ClientFactory
 
-PASSWORD = "correct horse battery"
 BASE = "/api/organiser/events"
-
-ClientFactory = Callable[[str], Awaitable[AsyncClient]]
-
-
-@pytest.fixture
-async def make_client() -> AsyncIterator[ClientFactory]:
-    """make_client('organiser' | 'buyer' | 'admin') -> a logged-in client with its own cookies."""
-    clients: list[AsyncClient] = []
-    counter = iter(range(100))
-
-    async def make(role: str) -> AsyncClient:
-        c = AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test", headers={"Origin": ORIGIN}
-        )
-        clients.append(c)
-        email = f"{role}{next(counter)}@example.com"
-        resp = await c.post(
-            "/api/auth/register", json={"name": role.title(), "email": email, "password": PASSWORD}
-        )
-        assert resp.status_code == 201, resp.text
-        if role == "organiser":
-            r = await c.post("/api/me/organiser", json={"organiser_name": "Live Co"})
-            assert r.status_code == 200
-        if role == "admin":
-            async with SessionLocal() as db:
-                await identity_service.create_or_promote_admin(
-                    db, email=email, name=None, password=None
-                )
-        return c
-
-    yield make
-    for c in clients:
-        await c.aclose()
 
 
 def local(days: int = 30, hour: int = 20, minute: int = 0) -> str:

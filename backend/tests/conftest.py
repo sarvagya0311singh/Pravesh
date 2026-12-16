@@ -10,11 +10,12 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import asyncpg
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings, get_settings
@@ -76,3 +77,45 @@ async def clean_state() -> AsyncIterator[None]:
         await conn.execute(text(f"TRUNCATE {', '.join(TABLES)} CASCADE"))
     await redis_client.flushdb()
     yield
+
+
+PASSWORD = "correct horse battery"
+ClientFactory = Callable[[str], Awaitable[AsyncClient]]
+
+
+@pytest.fixture
+async def make_client() -> AsyncIterator[ClientFactory]:
+    """make_client('organiser' | 'buyer' | 'admin' | 'anon') -> a client with its own
+    cookies; every role but 'anon' is registered and logged in."""
+    from app.core.db import SessionLocal
+    from app.main import app
+    from app.modules.identity import service as identity_service
+
+    clients: list[AsyncClient] = []
+    counter = iter(range(100))
+
+    async def make(role: str) -> AsyncClient:
+        c = AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test", headers={"Origin": ORIGIN}
+        )
+        clients.append(c)
+        if role == "anon":
+            return c
+        email = f"{role}{next(counter)}@example.com"
+        resp = await c.post(
+            "/api/auth/register", json={"name": role.title(), "email": email, "password": PASSWORD}
+        )
+        assert resp.status_code == 201, resp.text
+        if role == "organiser":
+            r = await c.post("/api/me/organiser", json={"organiser_name": "Live Co"})
+            assert r.status_code == 200
+        if role == "admin":
+            async with SessionLocal() as db:
+                await identity_service.create_or_promote_admin(
+                    db, email=email, name=None, password=None
+                )
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()

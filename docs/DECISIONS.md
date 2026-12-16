@@ -149,3 +149,60 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - Promo codes: `PATCH` updates (including `is_active`), `POST …/deactivate` deactivates. The editor UI creates codes and switches them on or off; editing values and validity windows is API-only for now.
   - Services raise domain errors (`app/core/errors.py`); one handler turns them into 404/403/409/422. Field-level rule errors use FastAPI's validation shape, so the UI shows them next to the field.
   - Covers: images over 50 megapixels are refused (decompression-bomb guard); WebP quality 82; the old file is deleted when a cover is replaced or removed. The `events.organiser_id` FK uses `ON DELETE RESTRICT`.
+
+**D-030: Review of builder choices** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-025 and D-029 are approved as written. The DESIGN.md assumptions that were listed as open questions are approved too: the desktop buyer layout (1120px container, checkout as a sticky side panel at ≥1024px), the 240px dashboard sidebar, and the scanner's "valid" result dismissing itself after 3 seconds.
+
+**D-031: Public catalogue and event page** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - **Public API (no login needed).** `GET /api/events` lists published events that haven't ended, soonest first. Filters: city, category, from/to date and `q` (search in title and venue). Cursor pagination, 20 per page. `GET /api/events/{slug}` returns a published or cancelled event with its tiers in sort order. Drafts return 404, except to their owner (preview) or an admin. Never expose promo codes, the organiser's email or internal IDs beyond what the page needs.
+  - **Tier sale state.** Each tier has a computed `sale_state`: `on_sale`, `not_started` (with `sale_starts_at`) or `ended`. Real sold-out and remaining counts come with inventory in Milestone 5. The response is designed so a `remaining` field can be added then without breaking the frontend.
+  - **Times** are always shown in the event's own time zone, with its label ("Sat, 24 Jan · 8:00 PM IST").
+  - **Event page** is the DESIGN.md reference screen:
+    - Hero: the marquee frame with twinkling bulbs, spotlights, the velvet curtain, back and share buttons, and the category chip. With a cover image, the cover fills the hero, darkened so the marquee frame and title stay readable (contrast must still pass). Without one, the drawn stage design is used as-is.
+    - Below the hero: the date stub, the title, the time (and doors time, if given), the venue as a link to a Google Maps search, the description, the tiers as ticket stubs, and the checkout bar.
+  - **Selection** is client-side only for now: at most 4 tickets per order across all tiers (D-016). The stepper stops at the limit and a short note explains why. Tiers that aren't on sale show their state instead of "Add".
+  - **"Book N tickets":**
+    - Logged out: go to /login, then come back to the same event with the selection kept.
+    - Logged in: go to `/checkout?event=<slug>&<tier selections>`. For now that page is a placeholder showing the selection, the total and "Checkout opens in the next update". Real checkout is Milestone 5.
+  - **Cancelled and past events:** a cancelled event shows a clear banner ("This event was cancelled") and no booking controls. An event that has ended shows "This event has ended".
+  - **Share** uses the Web Share API when available, otherwise copies the link.
+  - **Page titles:** `document.title` is set on every page. Social preview tags need server rendering, so they are a later improvement.
+
+**D-032: Demo data** · 2026-12-16 · Accepted (planning chat)
+- Decision: `make seed` creates demo data, idempotently and for development only:
+  - a demo organiser (`demo-organiser@pravesh.local`, with the password printed by the command);
+  - 4–5 published events in different cities and categories over the next weeks, with 2–3 tiers each, and one tier whose sale starts in the future;
+  - one draft event and one cancelled event.
+  
+  It refuses to run when `APP_ENV=production`.
+
+**D-033: Milestone 4 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision:
+  - **Demo login email.** The demo organiser is `demo-organiser@example.com`, not `demo-organiser@pravesh.local` (this supersedes that one detail of D-032). The email check on register and login (pydantic `EmailStr`) refuses special-use domains such as `.local`, so the account could never log in. Loosening identity's validation for a demo account wasn't worth it. `example.com` is reserved for exactly this kind of placeholder.
+  - **Demo seed behaviour.** Every run sets and prints a fresh random password, because only the password hash is stored, so an existing password can't be shown again. The demo events use fixed `demo-…` slugs. Tiers are matched by name, so their ids stay stable across runs. Dates move forward on each run so the events stay upcoming. Two events get drawn, flat covers that go through the normal upload pipeline. The seed lives in `app/seed.py`, outside the modules, because it composes identity and events (like `app/main.py`). It uses `identity.service.upsert_organiser`, which exists only for the seed.
+  - **Identity additions.** `optional_user` / `OptionalUser` (a user or None, never raises) is a new public dependency, used only for the owner and admin draft preview.
+  - **Sale state:**
+    - With no sale end set, a tier stays on sale until the event starts.
+    - The edges are exact: a tier is on sale from its opening instant and has ended at its closing instant.
+    - Every tier of a cancelled event reports `ended`, and the event has no "from" price.
+  - **Listing:**
+    - Events already under way (started but not ended) are still listed.
+    - The city filter ignores case, and cities differing only in case are grouped.
+    - `from`/`to` compare each event's own local calendar date (00:30 IST on 10 Jan counts as 10 Jan).
+    - `q` matches the title or venue name as literal text (`%` and `_` are not wildcards).
+    - The page cursor encodes (starts_at, id).
+    - New endpoint `GET /api/events/filters` returns the cities and categories that have upcoming events, for the filter chips.
+  - **Database index.** A new (status, starts_at) index replaces the single-column status index. No city index: city is filtered within the small set of upcoming events.
+  - **Event page:**
+    - The page follows D-031's order (description before tickets).
+    - The marquee reads "<venue> presents", then an italic line chosen by category ("An evening of comedy"), then the title, then the first sentence of the description as the tagline. Long titles step down in size to fit two lines.
+    - There is no doors-time field yet, so the time line shows the start and "Until <end>".
+    - DESIGN.md's "We hold your seats for 10 minutes" note is left out until holds exist (Milestone 5).
+    - In a draft preview, tiers are shown without controls and the CTA says "Booking opens once published".
+  - **Selection** travels in the URL as `t=<tier id>:<quantity>`. It is checked when read (only existing tiers that are on sale, at most 4 in total), so a hand-edited link can't get past the rules. `/checkout` needs a login. Unknown pages show a not-found page.
+  - **Discover:**
+    - The date filter offers presets (Today, This weekend, Next 7 days, This month) based on the browser's calendar.
+    - Search runs 300ms after typing stops.
+    - Filters live in the URL, so a filtered list can be shared.
+    - Loading placeholders are static, with no shimmer.

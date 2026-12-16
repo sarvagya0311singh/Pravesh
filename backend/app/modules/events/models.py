@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -76,6 +77,8 @@ class Event(Base):
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="ends_after_starts"),
         CheckConstraint("capacity BETWEEN 1 AND 100000", name="capacity_range"),
+        # The public listing: published events in start order (D-031).
+        Index("ix_events_status_starts_at", "status", "starts_at"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -101,7 +104,6 @@ class Event(Base):
         _str_enum(EventStatus, "event_status"),
         nullable=False,
         server_default=EventStatus.DRAFT.value,
-        index=True,
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
