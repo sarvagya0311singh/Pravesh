@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -92,3 +93,46 @@ class Ticket(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class ScanResult(StrEnum):
+    VALID = "valid"  # checked in now
+    ALREADY_USED = "already_used"
+    VOID = "void"
+    WRONG_EVENT = "wrong_event"
+    INVALID = "invalid"  # not a genuine ticket, or no such code
+    UNDONE = "undone"  # the organiser put a checked-in ticket back to valid (log only)
+
+
+class TicketCheckin(Base):
+    """Every scan at the door and every undo (D-055): who, when and with what result. The
+    ticket row holds the current state; this is the history (and the scanner's "last scans")."""
+
+    __tablename__ = "ticket_checkins"
+    __table_args__ = (Index("ix_ticket_checkins_event_recent", "event_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuidv7()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), nullable=False
+    )
+    # Empty for scans that matched no ticket of this event (invalid, wrong event).
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), index=True
+    )
+    scanned_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    result: Mapped[ScanResult] = mapped_column(
+        Enum(
+            ScanResult,
+            name="scan_result",
+            native_enum=False,
+            create_constraint=True,
+            length=20,
+            values_callable=lambda members: [m.value for m in members],
+        ),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

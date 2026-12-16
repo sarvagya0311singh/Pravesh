@@ -8,7 +8,7 @@
 FRONTEND_PORT ?= $(or $(shell sed -n 's/^FRONTEND_PORT=//p' .env 2>/dev/null),5180)
 API_PORT ?= $(or $(shell sed -n 's/^API_PORT=//p' .env 2>/dev/null),8000)
 
-.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend install test test-backend test-frontend lint lint-backend lint-frontend
+.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend frontend-preview install test test-backend test-frontend lint lint-backend lint-frontend
 
 help:
 	@echo "make up        Start Postgres and Redis (docker compose)"
@@ -22,6 +22,7 @@ help:
 	@echo "make backend   Run the API with auto-reload on http://localhost:$(API_PORT)"
 	@echo "make worker    Run the ARQ background worker"
 	@echo "make frontend  Run the Vite dev server on http://localhost:$(FRONTEND_PORT)"
+	@echo "make frontend-preview  Build, then serve the built app (installable scanner) on the same port"
 	@echo "make test      Run backend and frontend tests"
 	@echo "make lint      Run linters, formatters (check mode) and type checks"
 
@@ -56,6 +57,10 @@ worker:
 
 frontend:
 	cd frontend && FRONTEND_PORT=$(FRONTEND_PORT) API_PORT=$(API_PORT) npm run dev
+
+# The built app (with the installable scanner's manifest and service worker) on the same port.
+frontend-preview:
+	cd frontend && npm run build && FRONTEND_PORT=$(FRONTEND_PORT) API_PORT=$(API_PORT) npx vite preview
 
 test: test-backend test-frontend
 

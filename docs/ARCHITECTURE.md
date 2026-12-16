@@ -1,14 +1,14 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 7** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset). Last updated 2026-12-16.
+Status: **Milestone 8** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA). Last updated 2026-12-16.
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
 | Frontend | React + Vite + TypeScript, Tailwind CSS + shadcn/ui, TanStack Query |
-| Scanner | PWA inside the React app, with a camera QR-scanner library |
+| Scanner | PWA inside the React app (`vite-plugin-pwa`): the browser's BarcodeDetector, or the `barcode-detector` ponyfill (ZXing WebAssembly) where there is none (D-056, D-057) |
 | Backend API | Python, FastAPI |
 | Database access | SQLAlchemy 2.0 + Alembic migrations |
 | Validation | Pydantic (backend), TypeScript types generated from the OpenAPI spec (frontend) |
@@ -45,11 +45,11 @@ One FastAPI app split into modules. Modules call each other only through public 
 
 | Module | Owns |
 |---|---|
-| `identity` | Users, sessions, roles, Google sign-in, email verification and password reset links; staff invites later |
-| `events` | Events, ticket tiers, promo codes, publishing |
+| `identity` | Users, sessions, roles, Google sign-in, email verification and password reset links |
+| `events` | Events, ticket tiers, promo codes, publishing; check-in staff and invites, and who may scan (D-054) |
 | `booking` | Holds (= pending orders), orders, promo usage, and the settlement functions payments uses (seat reservation and order changes share one transaction) |
 | `payments` | Razorpay orders, payments, the webhook, verification, reconciliation and refunds (D-041 to D-046) |
-| `tickets` | Tickets (one per paid seat), signed QR tokens, voiding; check-in in Milestone 8 (D-048, D-049) |
+| `tickets` | Tickets (one per paid seat), signed QR tokens, voiding; check-in, undo, the scan log and door stats (D-048, D-049, D-055) |
 | `notify` | The email outbox: queued in the business transaction, sent by the worker with retries (D-050, D-051) |
 
 ## Identity module (Milestone 2)
@@ -104,6 +104,22 @@ Organiser API, all under `/api/organiser/events` and returning the full event af
 - **Errors:** services raise `NotFoundError` / `ForbiddenError` / `ConflictError` / `RuleError` / `FieldError` (`app/core/errors.py`), mapped to 404/403/409/422 in one place.
 - **Frontend:** `/organiser` (dense events table), `/organiser/events/new`, `/organiser/events/:id` (details form, cover upload, tiers with a live capacity check and reordering, promo codes, a publish checklist, and Publish / Cancel / Delete with confirmation), all behind `RequireRole(organiser, admin)`. Prices are typed in rupees and sent as paise (`lib/money.ts`).
 
+### Check-in staff (Milestone 8, D-054, D-057)
+
+`events/staff.py` and `events/staff_router.py`. Tables:
+- `event_staff`: event_id (FK, cascade), user_id (FK users, cascade), added_by, created_at; unique (event_id, user_id).
+- `staff_invites`: event_id (FK, cascade), email (lower case), token_hash (SHA-256, unique), invited_by, expires_at (7 days), accepted_at, created_at.
+
+- **Organiser API:** `/api/organiser/events/{id}/staff`.
+  - `GET`: staff with names and emails, from identity's `emails_for`, plus pending invites.
+  - `POST /invites` `{email}`: replaces a pending invite to the same address. It queues a `staff_invite` email to that address and refuses the organiser, existing staff and cancelled events. Up to 20 an hour per organiser.
+  - `DELETE /invites/{id}` and `DELETE /{user_id}`.
+  - Only the event's organiser changes staff; admins can read the list.
+- **Accept:** `POST /api/staff/accept` `{token}` (login). The token must be unused and not expired, and the account's email must equal the invited one (otherwise 403 with a masked hint). One conditional `UPDATE … WHERE accepted_at IS NULL AND expires_at > now`, then an insert into `event_staff` with `ON CONFLICT DO NOTHING`.
+- **Public, for the tickets module:**
+  - `scan_access(db, event_id, user_id=, is_admin=)` returns the event with the caller's role (`organiser` | `admin` | `staff`), or None.
+  - `scannable_events(db, user_id=, ends_after=)` returns the published events the user organises or staffs.
+
 ### Public catalogue (Milestone 4, D-031)
 
 No login needed; `public.py` holds the queries, `public_router.py` the endpoints under `/api/events`:
@@ -132,6 +148,7 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
 - `/account` lists "Your orders" (newest first); paid and refunded orders link to their order page. While the email isn't verified, a "Verify your email" notice offers "Send a new link".
 - `/tickets` (login): My tickets, one ticket-stub card per event (upcoming first, then "Past events"), with a row per ticket (tier, code, status).
 - `/tickets/:id` (login): the ticket for the door: the event, a large QR drawn in the browser on a white panel, the short code, the status (void tickets show why and no QR), and a brightness tip.
+- `/scan` (login): the events I may scan. `/scan/:eventId`: the full-screen scanner (see "Check-in" below). `/staff/accept?token=`: joins an event's door team.
 - `/forgot-password`, `/reset-password?token=` and `/verify-email?token=`: the auth email pages. "Forgot password?" is linked from `/login`.
 - The buyer header shows "My tickets" and "Account" when logged in. The confirmation screen links to `/tickets`.
 - A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
@@ -203,7 +220,7 @@ Table (D-048, D-052): `tickets` has order_id, order_item_id, seat_number, event_
 
 Everything lives in `backend/app/modules/notify/` (`models`, `senders`, `render`, `service`, `jobs`, `templates/`).
 
-Table (D-050, D-052): `notifications` has kind, user_id (FK, cascade), ref_id, payload (JSONB: the template's data), status (`pending`/`sent`/`failed`), attempts, last_error, next_attempt_at, sent_at, created_at. Unique (kind, ref_id). A partial index on next_attempt_at covers pending rows.
+Table (D-050, D-052, D-057): `notifications` has kind, user_id (FK, cascade; null for emails to a plain address), to_email (staff invites; CHECK one of the two is set), ref_id, payload (JSONB: the template's data), status (`pending`/`sent`/`failed`), attempts, last_error, next_attempt_at, sent_at, created_at. Unique (kind, ref_id). A partial index on next_attempt_at covers pending rows.
 
 - **Queueing:** `notify.queue(db, kind, user_id=, ref_id=, payload=)` inside the business transaction (an insert with `ON CONFLICT DO NOTHING`). After the commit, `notify.send_soon(db)` queues the ARQ job `deliver_notification` (job id `notify:<id>`). Rows from a rolled-back transaction are never handed over.
 - **Sending:**
@@ -214,6 +231,29 @@ Table (D-050, D-052): `notifications` has kind, user_id (FK, cascade), ref_id, p
   - `ResendSender` posts to `https://api.resend.com/emails` with a Bearer key, a User-Agent, `Idempotency-Key: notification-<id>` and inline QR attachments (`content_id`).
   - `OutboxFileSender` writes `outbox/<time>-<kind>-<id>.html` (images inlined as data URLs) and a `.txt` copy. It is used when `RESEND_API_KEY` is empty.
 - **Templates:** Jinja2 with autoescape on for HTML and StrictUndefined, plus a plain-text twin, for the ticket confirmation, refund notice, verify email and password reset. QR PNGs are made with segno; amounts use ₹ with Indian grouping.
+
+### Check-in (Milestone 8, D-055, D-057)
+
+`tickets/checkin.py` and `tickets/checkin_router.py`, under `/api/checkin`. Every endpoint first asks `events.staff.scan_access`; anyone who may not scan the event gets 404.
+
+- `POST /{event_id}/scan` `{token}` or `{code}`:
+  - Rate limit: 20 per 10 seconds per user.
+  - Window: open from 12 hours before the start to 6 hours after the end. Cancelled or unpublished events get 409.
+  - The ticket is found from the token's Ed25519 signature or the normalised code. Another event's ticket is `wrong_event`; anything else not found is `invalid`.
+  - Then one `UPDATE tickets SET status='used', checked_in_at, checked_in_by WHERE id AND event_id AND status='valid' RETURNING`. If no row comes back, a re-read explains why: `already_used` (when, and the scanner's display name) or `void` (the reason).
+  - A valid result shows the tier and the buyer's first name (identity's `names_for`).
+  - Every scan writes a `ticket_checkins` row in the same transaction.
+- `POST /{event_id}/tickets/{ticket_id}/undo`: organisers and admins (403 for staff). Puts a used ticket back to valid and logs `undone`.
+- `GET /{event_id}/stats`: checked in / total (not counting void tickets), per tier, and the last 10 scans.
+- `GET /events` lists the events I may scan; `GET /{event_id}` returns one with my role, `can_undo`, `opens_at`, `closes_at` and `is_open`.
+- Table `ticket_checkins`: event_id (FK, cascade), ticket_id (FK, SET NULL), scanned_by, result (`valid` | `already_used` | `void` | `wrong_event` | `invalid` | `undone`), created_at; index (event_id, created_at).
+
+Scanner PWA (frontend, D-056):
+- `hooks/useQrCamera.ts` opens the rear camera and reads it every 150ms with `lib/qrDetector.ts`: the native BarcodeDetector, or the lazily loaded `barcode-detector` ponyfill with its `.wasm` served from our own assets.
+- `lib/checkin.ts` holds the API calls, `formatTicketCode` and `ScanGate`, which ignores the same QR for 3 seconds after a result.
+- `components/scanner/ScanResultScreen.tsx`: green results clear themselves after 3 seconds, red ones wait for a tap.
+- `pages/scanner/*`: the stats refetch every 15 seconds and after each scan, and `useOnline` shows the offline banner and blocks sending.
+- `vite.config.ts` (`VitePWA`): the manifest "Pravesh Scanner" with `start_url` `/scan`, and a Workbox service worker that precaches the app shell and the `.wasm` and keeps the public keys (network first). It caches no other API response.
 
 Settings: `RESEND_API_KEY`, `EMAIL_FROM` (default `Pravesh <onboarding@resend.dev>`), `EMAIL_OUTBOX_DIR`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`, `TICKET_KEY_FILE`.
 
@@ -253,7 +293,7 @@ Settings: `RESEND_API_KEY`, `EMAIL_FROM` (default `Pravesh <onboarding@resend.de
   Every path locks pending orders `FOR UPDATE`, re-checks `status = 'pending_payment'`, adds up the seats per tier, applies the decrements in tier id order (and then the promo uses), and marks the orders `expired` or `cancelled`. A hold is therefore released exactly once, even when the cron and a checkout race.
 - **States:** a pending order is the hold (D-036). Order: `pending_payment` (held), `paid`, `expired`, `cancelled`, `refund_pending`, `refunded`. Payment: `created`, `authorized`, `captured`, `failed`, `refunded`.
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
-- **Check-in (Milestone 8):** scan the QR, verify the signature (`tickets.signing.read_token` with the expected event), then a single locked update marks the ticket as used, so a duplicate scan is rejected. The short code is the fallback (`codes.normalise`).
+- **Check-in (Milestone 8):** the scanner sends the QR text (or a typed code) to `/api/checkin/{event}/scan`. The API checks access, the time window and the signature, then one conditional `UPDATE … WHERE status='valid'` admits the ticket. Postgres re-checks that condition after any concurrent update, so the same ticket scanned on two phones at once is admitted exactly once, and the other phone sees "Already used".
 
 ## Repository layout
 
@@ -275,7 +315,7 @@ backend/            uv project (Python 3.14)
                     database and Redis DB 15 (conftest.py creates and migrates it)
 frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, TanStack Query, React Router 8
   src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
-  vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), Vitest config
+  vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), *.trycloudflare.com allowed (phone testing), the PWA (VitePWA), preview on the same port, Vitest config
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
 media/              uploaded files in development (git-ignored; LocalStorage, served at /media)
 outbox/             development emails, .html and .txt (git-ignored; OutboxFileSender)
@@ -286,4 +326,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-The check-in scanner PWA (Milestone 8): staff scan a ticket's QR (or type its code) on a phone. The signature is checked with the public key, then one locked update marks the ticket used; duplicate, void and wrong-event tickets are refused (`checked_in_by` is already on the table).
+The organiser dashboard, refunds and CSV export (Milestone 9): sales and check-in numbers per event (the check-in stats endpoint is ready for it), refunding paid orders through the existing refund job (which already voids tickets), and attendee CSV export.

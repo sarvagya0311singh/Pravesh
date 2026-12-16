@@ -1,0 +1,10 @@
+{% extends "_layout.html" %}
+{% block preheader %}{{ organiser_name }} invited you to check in guests at {{ event_title }}.{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 16px 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:1.3;font-weight:600;color:#F3EEE4;">You're invited to the door team</h1>
+<p style="margin:0 0 8px 0;">{{ organiser_name }} invited you to scan tickets at <strong style="color:#F3EEE4;">{{ event_title }}</strong>, {{ event_when }}, {{ venue }}.</p>
+<p style="margin:0 0 8px 0;">Accept the invite, then log in (or sign up) with this email address. You'll be able to open the Pravesh scanner for this event on your phone.</p>
+{% with href=link, label="Accept the invite" %}{% include "_button.html" %}{% endwith %}
+<p style="margin:16px 0 0 0;color:#A39C8E;font-size:13px;">The link works for 7 days. If the button doesn't work, paste this into your browser:<br><a href="{{ link }}" style="color:#E6C27A;word-break:break-all;">{{ link }}</a></p>
+<p style="margin:16px 0 0 0;color:#A39C8E;font-size:13px;">If you weren't expecting this, you can ignore this email.</p>
+{% endblock %}

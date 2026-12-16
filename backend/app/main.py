@@ -17,9 +17,12 @@ from app.core.storage import MEDIA_URL_PREFIX
 from app.modules.booking.router import router as booking_router
 from app.modules.events.public_router import router as public_events_router
 from app.modules.events.router import router as events_router
+from app.modules.events.staff_router import accept_router as staff_accept_router
+from app.modules.events.staff_router import router as staff_router
 from app.modules.identity.router import auth_router, me_router
 from app.modules.payments.router import WEBHOOK_PATH
 from app.modules.payments.router import router as payments_router
+from app.modules.tickets.checkin_router import router as checkin_router
 from app.modules.tickets.router import router as tickets_router
 
 
@@ -56,7 +59,10 @@ def create_app() -> FastAPI:
     app.include_router(public_events_router)
     app.include_router(booking_router)
     app.include_router(payments_router)
+    app.include_router(staff_router)
+    app.include_router(staff_accept_router)
     app.include_router(tickets_router)
+    app.include_router(checkin_router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

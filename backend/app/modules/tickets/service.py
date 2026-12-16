@@ -14,7 +14,6 @@ This module never reads booking's tables: payments hands it a `PaidOrder`.
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -24,6 +23,7 @@ from app.core.config import get_settings
 from app.core.errors import NotFoundError
 from app.modules import notify
 from app.modules.events import inventory
+from app.modules.events.timeutil import event_when
 from app.modules.tickets import codes, signing
 from app.modules.tickets.models import Ticket, TicketStatus, VoidReason
 
@@ -50,13 +50,6 @@ class PaidOrder:
     total_paise: int
     promo_code: str | None
     items: tuple[PaidItem, ...]
-
-
-def event_when(moment: datetime, tz: str) -> str:
-    """ "Sun, 20 Dec 2026 · 7:30 PM IST": the event's own time zone, named."""
-    local = moment.astimezone(ZoneInfo(tz))
-    hour = local.strftime("%I").lstrip("0")
-    return f"{local:%a}, {local.day} {local:%b %Y} · {hour}:{local:%M %p} {local:%Z}"
 
 
 async def _ensure_tickets(db: AsyncSession, order: PaidOrder) -> None:

@@ -63,6 +63,9 @@ TABLES = (
     "tickets",
     "notifications",
     "auth_tokens",
+    "event_staff",
+    "staff_invites",
+    "ticket_checkins",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 

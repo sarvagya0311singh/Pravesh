@@ -73,15 +73,21 @@ async def queue(
     db: AsyncSession,
     kind: NotificationKind,
     *,
-    user_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+    to_email: str | None = None,
     ref_id: uuid.UUID,
     payload: dict[str, Any],
 ) -> uuid.UUID | None:
     """Queue an email in the caller's transaction. None if this (kind, ref_id) was queued
-    before. Call `send_soon(db)` after committing."""
+    before. Call `send_soon(db)` after committing.
+
+    The recipient is an account (`user_id`: its current address, and nothing is sent once it
+    is deactivated) or, for someone who may have no account yet, a plain `to_email`."""
+    if (user_id is None) == (to_email is None):
+        raise ValueError("give exactly one of user_id or to_email")
     note_id = await db.scalar(
         insert(Notification)
-        .values(kind=kind, user_id=user_id, ref_id=ref_id, payload=payload)
+        .values(kind=kind, user_id=user_id, to_email=to_email, ref_id=ref_id, payload=payload)
         .on_conflict_do_nothing(index_elements=[Notification.kind, Notification.ref_id])
         .returning(Notification.id)
     )
@@ -149,13 +155,18 @@ async def _send(db: AsyncSession, row: Notification, now: datetime) -> bool:
 
     row.attempts += 1
     try:
-        contact = await contact_for(db, row.user_id)
-        if contact is None:
-            raise EmailError("the account no longer exists", retryable=False)
+        if row.user_id is not None:
+            contact = await contact_for(db, row.user_id)
+            if contact is None:
+                raise EmailError("the account no longer exists", retryable=False)
+            to = render.Contact(email=contact.email, name=contact.name)
+        else:
+            assert row.to_email is not None  # the has_recipient CHECK
+            to = render.Contact(email=row.to_email, name="")
         message = render.build(
             row.kind,
             row.payload or {},
-            render.Contact(email=contact.email, name=contact.name),
+            to,
             idempotency_key=f"notification-{row.id}",
         )
         await get_sender().send(message)

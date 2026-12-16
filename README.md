@@ -7,7 +7,7 @@ The headline goal is **no overselling under load**, proven with a k6 load test.
 Stack: React + Vite + TypeScript frontend, FastAPI (Python) modular-monolith backend, PostgreSQL, Redis, ARQ worker.
 See [`docs/`](docs/) for scope, architecture and decisions.
 
-> Status: Milestone 7 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails). Next: the check-in scanner.
+> Status: Milestone 8 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails, the check-in scanner). Next: the organiser dashboard, refunds and CSV export.
 
 ## Quickstart
 
@@ -42,7 +42,7 @@ make migrate              # apply database migrations
 
 ```bash
 make backend    # API on http://localhost:8000  (docs: http://localhost:8000/docs)
-make frontend   # web app on http://localhost:5180
+make frontend   # web app on http://localhost:5180 (make frontend-preview: the built app, installable scanner)
 make worker     # background jobs: releases expired seat holds (30 s), checks payments with Razorpay (2 min), refunds
 ```
 
@@ -179,6 +179,42 @@ Emails sent so far:
    ```
 3. **Without your own domain**, Resend's test sender `onboarding@resend.dev` can only send to the email address of your Resend account, so sign up in Pravesh with that address to receive its emails. Emails to anyone else are refused (403), and Pravesh marks them failed without retrying. To email other people, verify a domain in Resend (**Domains → Add domain**, then add the DNS records it shows) and set `EMAIL_FROM` to an address on it.
 4. The free plan allows 100 emails a day and 3,000 a month. Pravesh sends a Resend idempotency key with every email, so a retry never sends it twice.
+
+### 9. Check-in scanner (door staff)
+
+**Who can scan.** An event's organiser, admins, and the event's **check-in staff**. To add staff, open the event in the organiser area (published events) and use **Check-in staff → Send invite**. The person gets an email with a link that works for 7 days. They log in, or sign up, **with that same email address**, and they're on the door team for that event only. In development the invite email lands in `outbox/` like every other email. The organiser can remove staff, or cancel a pending invite, from the same panel.
+
+**Scanning.** Open **`/scan`** (organisers can also use **Open scanner** in the event editor) and pick the event.
+- Point the phone at a ticket's QR. A green **Valid** screen with the guest's first name and tier clears itself after 3 seconds. Red screens (**Already used**, with when and by whom; **Not a valid ticket**, with why) stay until tapped.
+- **Type code** checks in a ticket by its short code (`XXXX-XXXX`) when the QR won't scan.
+- **Last scans** shows the last 10 scans. The counter at the top ("312 / 450 checked in") refreshes after every scan and every 15 seconds.
+- Organisers (not staff) get **Undo check-in** on an "Already used" screen, for mistakes at the door.
+
+Check-in opens 12 hours before the event starts and closes 6 hours after it ends. Without a connection, the scanner shows "No connection, scans can't be checked" and never guesses a result.
+
+**Try the scanner on a phone.** Phone browsers only allow the camera on `https://` pages (or `localhost`), so use a free tunnel to the frontend port, for example a [cloudflared quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). It works the same in WSL2 and on macOS (`brew install cloudflared`; on WSL2/Linux, download the binary from Cloudflare's releases page).
+1. Keep `make backend` running. For the web app, use `make frontend`, or `make frontend-preview` if you want to install the scanner (see below).
+2. In another terminal, run:
+   ```bash
+   cloudflared tunnel --url http://localhost:5180
+   ```
+   It prints an address like `https://random-words.trycloudflare.com`. The web app forwards `/api` to the API, so one tunnel is enough.
+3. **Temporarily** add that address to `.env`, then restart `make backend` (and `make worker`, so invite emails link to it):
+   ```
+   CORS_ORIGINS=http://localhost:5180,https://random-words.trycloudflare.com
+   FRONTEND_URL=https://random-words.trycloudflare.com
+   ```
+   The API refuses changes from addresses it doesn't know, so without `CORS_ORIGINS` logging in from the phone fails.
+4. Open the tunnel address on the phone, log in, go to `/scan` and allow the camera. Show it a ticket from another screen: `/tickets/<id>` on your laptop works.
+5. When you're done, stop the tunnel and put `CORS_ORIGINS` and `FRONTEND_URL` back to `http://localhost:5180`. A quick tunnel's address changes every time, so repeat step 3 for each new tunnel.
+
+**Install the scanner on the home screen.** The scanner is an installable app ("Pravesh Scanner") with a dark theme and its own icon. It caches the app itself and the ticket public keys, but scans always need a connection. The development server doesn't include the install files, so run `make frontend-preview` (it builds the app and serves it on the same port, with the same `/api` forwarding) and open it through the tunnel.
+- **Android (Chrome):** menu (⋮) → **Install app** (or **Add to Home screen**).
+- **iPhone (Safari):** Share → **Add to Home Screen**.
+
+The installed app opens on `/scan`. After code changes, run `make frontend-preview` again; the installed app picks up the new version the next time it opens.
+
+The camera reads QR codes with the browser's built-in BarcodeDetector where there is one (Chrome on Android). Elsewhere (iPhone Safari, Firefox, most desktop browsers) it uses the `barcode-detector` library, a small WebAssembly build of ZXing served with the app. The torch button appears where the phone allows it (most Android phones; not iPhone Safari).
 
 ### Day to day
 

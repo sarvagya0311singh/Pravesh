@@ -276,11 +276,11 @@ async def test_ticket_email_has_codes_qr_images_and_the_local_time(
 
 
 def test_event_time_is_shown_in_the_event_time_zone() -> None:
-    from app.modules.tickets import service as tickets
+    from app.modules.events.timeutil import event_when
 
     moment = datetime(2026, 12, 20, 14, 0, tzinfo=UTC)
-    assert tickets.event_when(moment, "Asia/Kolkata") == "Sun, 20 Dec 2026 · 7:30 PM IST"
-    assert tickets.event_when(moment, "Europe/London") == "Sun, 20 Dec 2026 · 2:00 PM GMT"
+    assert event_when(moment, "Asia/Kolkata") == "Sun, 20 Dec 2026 · 7:30 PM IST"
+    assert event_when(moment, "Europe/London") == "Sun, 20 Dec 2026 · 2:00 PM GMT"
 
 
 async def test_templates_escape_what_people_typed(sender: FakeSender) -> None:

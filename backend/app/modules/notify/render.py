@@ -88,6 +88,8 @@ def _subject(kind: NotificationKind, data: dict[str, Any]) -> str:
             return "Verify your email for Pravesh"
         case NotificationKind.PASSWORD_RESET:
             return "Reset your Pravesh password"
+        case NotificationKind.STAFF_INVITE:
+            return f"Help check in guests at {data['event_title']}"
 
 
 def build(

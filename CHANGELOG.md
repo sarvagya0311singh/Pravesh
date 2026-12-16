@@ -5,6 +5,108 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (7)
+
+Milestone 8: check-in scanner PWA (two commits: backend, then web).
+- **Decisions:** recorded D-053 (D-052 approved; each development machine has its own signing key), D-054 (check-in staff), D-055 (check-in rules) and D-056 (the scanner PWA) from the planning chat. D-057 records the builder's choices (for review).
+- **Backend:**
+  - Events module:
+    - `event_staff` and `staff_invites` tables. `events/staff.py`: invite (a 7-day link, only its hash stored; re-inviting replaces it; refuses the organiser, existing staff and cancelled events), accept (one conditional update; the logged-in email must match), remove, and cancel invite.
+    - Public `scan_access` and `scannable_events` for the tickets module.
+    - `events/staff_router.py`: `/api/organiser/events/{id}/staff` (list, `POST /invites` with 20 an hour, `DELETE`s) and `POST /api/staff/accept`.
+    - `event_when` moved to `events/timeutil.py`.
+  - Tickets module:
+    - `tickets/checkin.py` and `tickets/checkin_router.py`: `POST /api/checkin/{event}/scan` (token or code; one conditional `UPDATE … WHERE status='valid'`; results valid, already used, void, wrong event or invalid; 20 per 10 seconds per user; 12 hours before to 6 hours after).
+    - `POST …/tickets/{id}/undo` (organisers and admins), `GET …/stats`, `GET /api/checkin/events`, `GET /api/checkin/{event}`.
+    - The `ticket_checkins` scan log.
+  - Notify: the `staff_invite` kind (its link is wiped once sent), and `notifications.to_email` (user_id now nullable, with a CHECK) for people without an account. New templates `staff_invite.html` and `.txt`.
+  - Identity: `names_for` and `emails_for` (display names and emails by id, for other modules).
+  - Migration `4d0ea43d9dc4`: the three tables, `to_email`, and the CHECK constraints. It round-trips, and `alembic check` is clean.
+  - Tests: 27 new (247 in total), written before the code:
+    - **10 requests scanning one ticket at once: exactly 1 valid and 9 already used (3 rounds)**;
+    - every result;
+    - a tampered token, an unknown code and a genuine signature for no ticket;
+    - the time window both ways;
+    - a cancelled event;
+    - the rate limit;
+    - who may scan (organiser, admin, staff yes; other organisers and buyers 404; anonymous 401);
+    - staff can't reach the organiser API;
+    - the scan list;
+    - undo (organiser and admin yes, staff 403, logged);
+    - stats (void excluded, per tier, last 10);
+    - the invite email queued once, sent to the address and its link wiped;
+    - re-invite;
+    - same email required;
+    - expired, reused and cancelled invites;
+    - **an invite accepted in another tab while this one waits can't be used twice**;
+    - removal blocks scanning;
+    - who manages staff;
+    - refusals;
+    - the invite rate limit.
+    - Deliberately breaking any of 15 safeguards (the status condition, the staff check, the undo role, the window, cancelled events, the email match, the accept race, re-invite, both rate limits, the void-only tier, the first name) makes a test fail.
+- **Web:**
+  - `/scan`: the events I may scan, with "Check-in open" or when it opens.
+  - `/scan/:eventId`, the full-bleed scanner:
+    - the top bar with "312 / 450 checked in" (refreshed after each scan and every 15 seconds);
+    - the rear camera with a viewfinder, read by the native BarcodeDetector or the `barcode-detector` ponyfill (lazy, with its .wasm self-hosted);
+    - torch where supported;
+    - "Type code" with XXXX-XXXX formatting;
+    - "Last scans".
+  - Result screens: green Valid (first name and tier, clears itself after 3 seconds), red Already used (time, by whom, Undo for organisers) or Not a valid ticket (why), and a neutral "Couldn't check" for network, window and rate-limit errors.
+  - Different vibration patterns for valid and not valid.
+  - The same QR is ignored for 3 seconds after a result.
+  - The offline banner blocks sending.
+  - `/staff/accept`: joins the door team, or offers to log out when the wrong account is logged in.
+  - Event editor: a "Check-in staff" panel (invite, list, remove, pending invites with expiry, cancel) and an "Open scanner" button.
+  - PWA: `vite-plugin-pwa` (manifest "Pravesh Scanner", `start_url` `/scan`, a dark theme, new icons in `public/`), a service worker precaching the app shell and the .wasm and keeping the public keys. Vite accepts `*.trycloudflare.com` hosts, and there is a new `make frontend-preview`.
+  - Tests: 32 new (127 in total):
+    - result states (valid clears after 3 seconds, red stays until tapped, each red reason);
+    - the repeat-scan cooldown;
+    - code formatting;
+    - the offline banner sends nothing;
+    - a lost connection is never shown as a result;
+    - organiser undo;
+    - closed window;
+    - no access;
+    - the staff invite form;
+    - the scan list;
+    - the accept page.
+    - Breaking each scanner safeguard makes a test fail.
+  - Checked in a real browser (headless Chromium with a fake camera fed the ticket's QR), on a throwaway event in the dev app:
+    - the invite link and accept;
+    - a camera scan read as Valid ("Asha · Front row") in about 0.35 seconds and cleared itself;
+    - the same QR came back as Already used "by Ravi Kumar" after the cooldown and stayed red;
+    - manual code entry;
+    - the counter at 2 / 2;
+    - last scans;
+    - the offline banner;
+    - the staff panel at 1280px.
+    - `vite preview` serves the manifest, the service worker and the proxied API.
+    - The throwaway users, event and orders were deleted afterwards.
+- **Docs:**
+  - README: "Check-in scanner": staff invites, scanning, trying it on a phone through a cloudflared tunnel (with the temporary `CORS_ORIGINS` and `FRONTEND_URL`), installing to the home screen, and the status line.
+  - DESIGN.md: the scanner (bar, controls, manual code, last scans, offline, closed, the neutral "Couldn't check", cooldown, vibration, icon) and the staff panel.
+  - ARCHITECTURE: check-in staff, check-in, the scanner PWA, and what's next.
+  - PROGRESS.
+- **Files:**
+  - backend:
+    - `backend/app/modules/events/{models,staff,staff_router,timeutil}.py`
+    - `backend/app/modules/tickets/{models,checkin,checkin_router,service}.py`
+    - `backend/app/modules/notify/{models,service,render}.py`, `backend/app/modules/notify/templates/staff_invite.*`
+    - `backend/app/modules/identity/{contacts,__init__}.py`
+    - `backend/app/main.py`
+    - `backend/migrations/versions/4d0ea43d9dc4_*.py`
+    - `backend/tests/{conftest,test_checkin,test_notify}.py`
+  - frontend:
+    - `frontend/src/lib/{checkin,checkin.test,qrDetector}.ts`
+    - `frontend/src/hooks/{useQrCamera,useOnline}.ts`
+    - `frontend/src/components/scanner/*`, `frontend/src/components/organiser/StaffSection.tsx`
+    - `frontend/src/pages/scanner/*`, `frontend/src/pages/organiser/EventEditorPage.tsx`
+    - `frontend/src/routes.tsx`
+    - `frontend/vite.config.ts`, `frontend/index.html`, `frontend/public/{pwa-*,apple-touch-icon}.png`
+    - `frontend/package*.json`
+  - root: `Makefile`, `README.md`, `DESIGN.md`, `docs/*`.
+
 ## 2026-12-16 · Account B · main (6)
 
 Milestone 7: QR tickets and email (two commits: backend, then web).

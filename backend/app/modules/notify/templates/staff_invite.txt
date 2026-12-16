@@ -1,0 +1,9 @@
+You're invited to the door team
+
+{{ organiser_name }} invited you to scan tickets at {{ event_title }}, {{ event_when }}, {{ venue }}.
+
+Accept the invite, then log in (or sign up) with this email address. You'll be able to open the Pravesh scanner for this event on your phone:
+
+{{ link }}
+
+The link works for 7 days. If you weren't expecting this, you can ignore this email.

@@ -430,3 +430,75 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - `Idempotency-Key` is kept for 24 hours.
     - Inline images are attachments with `content_id`, referenced as `cid:`.
     - Without a verified domain, `onboarding@resend.dev` only sends to the Resend account's own address.
+
+**D-053: Review of D-052** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-052 is approved as written. Each development machine has its own ticket signing key, so tickets made on one machine don't verify on the other. Production uses one key.
+
+**D-054: Check-in staff** · 2026-12-16 · Accepted (planning chat)
+- Decision: check-in staff are assigned per event (D-021).
+  - `event_staff` (event_id, user_id, added_by, created_at; unique (event_id, user_id)) and `staff_invites` (id, event_id, email, token_hash, invited_by, expires_at after 7 days, accepted_at, created_at).
+  - The organiser invites people by email from the event editor. The invite email (notify outbox, new kind `staff_invite`) links to `/staff/accept?token=…`. Accepting needs a login with that same email, then adds the user to `event_staff`.
+  - Organisers can list and remove staff and pending invites.
+  - Who can scan an event: its organiser, admins, and its event staff. Staff see only the scanner for their events, nothing else of the organiser area.
+
+**D-055: Check-in rules** · 2026-12-16 · Accepted (planning chat)
+- Decision: new check-in endpoints in the tickets module.
+  - `POST /api/checkin/{event_id}/scan` with either a QR token or a short code:
+    - check the token's signature (or look up the code), and that the ticket belongs to this event;
+    - then ONE conditional statement: `UPDATE tickets SET status='used', checked_in_at=now, checked_in_by=:user WHERE id=:id AND event_id=:event AND status='valid' RETURNING …`;
+    - zero rows means already used (with when, and the staff member's display name only), void (with the reason), or not found;
+    - so when two devices scan the same ticket at once, exactly one gets "valid".
+  - Results: `valid` | `already_used` | `void` | `wrong_event` | `invalid`. A valid result shows the tier name and the buyer's first name, and nothing else personal.
+  - Scanning works from 12 hours before the event starts until 6 hours after it ends. Outside that window the API refuses with a clear message. Cancelled events can't be scanned.
+  - Undo: the organiser (or an admin) can undo a check-in (back to valid), recorded with who and when, for mistakes at the door. Staff can't undo.
+  - A per-user rate limit on scans (about 20 per 10 seconds), so short codes can't be guessed in bulk.
+  - `GET /api/checkin/{event_id}/stats`: checked in, total valid tickets, per tier, and the last 10 scans (for the scanner and the Milestone 9 dashboard).
+  - `GET /api/checkin/events`: the events the current user may scan (today and upcoming).
+
+**D-056: Scanner PWA** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - Routes: `/scan` (pick an event) and `/scan/:eventId` (the scanner), for anyone allowed to scan.
+  - Camera scanning with the browser's BarcodeDetector where available, and a maintained, small polyfill or library otherwise. Rear camera by default, a torch toggle where supported, and a manual code field (XXXX-XXXX).
+  - Result screen per DESIGN.md: full-screen, huge and unmistakable.
+    - Green "Valid" with the tier and first name dismisses itself after 3 seconds (D-030).
+    - Red results (already used with time and by whom, void with the reason, wrong event, invalid) stay until tapped.
+    - Different vibration patterns for valid and invalid where supported. Readable in a dark venue.
+    - The same QR is ignored for 3 seconds after a result, so one ticket isn't scanned twice by accident.
+  - A live "checked in / total" counter at the top, refreshed after each scan and every 15 seconds.
+  - Installable PWA: a web manifest (name "Pravesh Scanner", icons, a dark theme colour) and a service worker that caches the app shell and the public keys. Offline: a clear "No connection, scans can't be checked" banner, and no faked results (real offline scanning is a later stretch goal).
+  - The organiser editor gets a "Check-in staff" section (invite by email, list, remove, pending invites) and an "Open scanner" link.
+
+**D-057: Milestone 8 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision: choices made while building D-054 to D-056, within those decisions:
+  - **Where staff live:** `event_staff` and `staff_invites` are in the **events** module (staff are a property of the event), with `events/staff.py` (invites, acceptance, and the public `scan_access` and `scannable_events` that the tickets module asks) and `events/staff_router.py`. The check-in API and its rules are in the **tickets** module (`tickets/checkin.py`, `tickets/checkin_router.py`), as D-055 says.
+  - **A scan log table, `ticket_checkins`:** id, event_id, ticket_id (null when no ticket of this event matched), scanned_by, result (`valid` | `already_used` | `void` | `wrong_event` | `invalid` | `undone`) and created_at. Every scan and every undo is recorded in the same transaction as the ticket update. It gives the "last 10 scans" (failed ones included, which help at the door) and the "who and when" of undos. The ticket row keeps only its current state (`checked_in_at` and `checked_in_by` are cleared by an undo).
+  - **Emails to people without an account:** `notifications.user_id` became nullable, with a new `to_email` and a CHECK that one of them is set. `staff_invite` emails use `to_email`. Like the other link emails, their payload is wiped once sent.
+  - **Invites:**
+    - The address is stored lower case. Inviting the same address again deletes the pending invite and sends a new link (only the newest works).
+    - Inviting yourself (the organiser), someone already on the staff, or to a cancelled event is refused (409).
+    - Up to 20 invites an hour per organiser (429).
+    - Only the event's own organiser can invite or remove staff. Admins can view the list, as with the rest of an event they don't own (D-028).
+    - Accepting needs the logged-in account's email to equal the invited one. Otherwise 403 with a masked hint ("d***@example.com").
+    - A used, expired, cancelled or unknown link gives 400. Accepting is one conditional UPDATE, so two tabs can't both use one link.
+    - The accept page offers "Log out" when the wrong account is logged in.
+    - Removing staff takes effect on their next scan (access is checked on every request).
+  - **Who may scan:** a user who may not scan an event gets 404 for it (no probing of event ids). Not logged in gives 401. The `/api/checkin/events` list shows the user's own and staffed **published** events that end less than 6 hours ago, soonest first. For admins it shows their own and staffed events too, though they can open any event's scanner by its address.
+  - **Scan details:**
+    - The rate limit is 20 scans per 10 seconds per user (429). It counts every scan, before the access check.
+    - A typed code is normalised (dashes and spaces dropped, upper case, O→0, I/L→1). A code that belongs to another event's ticket is `wrong_event`, so is a genuine token for another event. Tampered tokens, unknown codes and genuine signatures for tickets that don't exist are `invalid`.
+    - `already_used` shows the check-in time and the scanner's display name (`users.name`). `valid` shows the first word of the buyer's name.
+    - Window and cancelled-event refusals are 409 with the time in the event's zone. Unpublished events are refused too.
+    - Undo returns 409 when the ticket isn't checked in and 403 for staff.
+  - **Stats:** `total` counts valid and used tickets (void ones don't count). Per tier, grouped by the ticket's tier name snapshot, alphabetically. Tiers with only void tickets are left out.
+  - **Web:**
+    - QR reading uses the native BarcodeDetector when it supports QR. Otherwise it uses **`barcode-detector` 3.2** (a ponyfill on ZXing compiled to WebAssembly). It is actively maintained (released December 2026), about 50 KB of JS plus a 940 KB .wasm, and loaded only when needed. The .wasm is served with the app, not from a CDN. `qr-scanner` was passed over: no release since 2022.
+    - The camera is read about 7 times a second.
+    - "Couldn't check" results (no connection, window closed, rate limit) are a neutral Raised screen, not red or green, because they aren't a verdict on the ticket.
+    - Organisers undo from the "Already used" screen.
+    - Vibration: 120ms for valid, three 200ms pulses otherwise.
+  - **PWA:**
+    - `vite-plugin-pwa` 2.0 generates the service worker. It precaches the app shell (including the .wasm) and keeps `/api/tickets/public-keys` (network first, 30 days). Nothing else from `/api` is cached.
+    - One manifest for the whole site, named "Pravesh Scanner", starting at `/scan`.
+    - The service worker is only in built apps. `make frontend-preview` builds the app and serves it on the frontend port with the same `/api` proxy, for installing on a phone.
+    - The Vite dev and preview servers accept `*.trycloudflare.com` hosts for phone testing over a tunnel.
+  - **Routes:** `/scan`, `/scan/:eventId` and `/staff/accept` need a login but no role; the API decides which events each user can scan.

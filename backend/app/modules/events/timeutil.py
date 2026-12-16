@@ -30,3 +30,10 @@ def to_local(moment: datetime, tz: str) -> datetime:
 
 def now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def event_when(moment: datetime, tz: str) -> str:
+    """ "Sun, 20 Dec 2026 · 7:30 PM IST": the event's own time zone, named."""
+    local = moment.astimezone(ZoneInfo(tz))
+    hour = local.strftime("%I").lstrip("0")
+    return f"{local:%a}, {local.day} {local:%b %Y} · {hour}:{local:%M %p} {local:%Z}"

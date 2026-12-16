@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -28,10 +29,13 @@ class NotificationKind(StrEnum):
     REFUND_NOTICE = "refund_notice"  # ref_id = payment id (one email per refunded payment)
     VERIFY_EMAIL = "verify_email"  # ref_id = auth token id
     PASSWORD_RESET = "password_reset"  # ref_id = auth token id
+    STAFF_INVITE = "staff_invite"  # ref_id = staff invite id; sent to to_email (Milestone 8)
 
 
 # Their payload holds a one-time link: it is wiped once the email is sent (or gives up).
-AUTH_KINDS = frozenset({NotificationKind.VERIFY_EMAIL, NotificationKind.PASSWORD_RESET})
+AUTH_KINDS = frozenset(
+    {NotificationKind.VERIFY_EMAIL, NotificationKind.PASSWORD_RESET, NotificationKind.STAFF_INVITE}
+)
 
 
 class NotificationStatus(StrEnum):
@@ -56,6 +60,8 @@ class Notification(Base):
     __table_args__ = (
         # The same email is never queued twice (D-050).
         UniqueConstraint("kind", "ref_id"),
+        # Either an account to email, or (staff invites) an address that may have no account.
+        CheckConstraint("user_id IS NOT NULL OR to_email IS NOT NULL", name="has_recipient"),
         # The cron picks due rows.
         Index(
             "ix_notifications_due",
@@ -70,9 +76,11 @@ class Notification(Base):
     kind: Mapped[NotificationKind] = mapped_column(
         _enum(NotificationKind, "notification_kind", 30), nullable=False
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
+    # Set instead of user_id for emails to someone who may not have an account yet.
+    to_email: Mapped[str | None] = mapped_column(String(254))
     ref_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     # What the template needs, captured by the module that made the change (builder choice,
     # D-052). Rendering later never reaches into other modules' tables.
