@@ -1,6 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeft, Clock, Info, LoaderCircle, Ticket, TimerOff } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Clock,
+  Info,
+  LoaderCircle,
+  RotateCcw,
+  Ticket,
+  TimerOff,
+} from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { DateStub } from '@/components/buyer/DateStub'
@@ -14,16 +24,21 @@ import { ApiError } from '@/lib/api'
 import {
   cancelOrder,
   clearHoldKey,
+  CONFIRM_POLL_MS,
+  CONFIRM_TIMEOUT_MS,
   clockOffset,
   createHold,
   formatCountdown,
   getOrder,
   getQuote,
   holdKeyFor,
+  isPaymentsNotSetUp,
   msLeft,
   requestedItems,
   spokenCountdown,
+  startPayment,
   URGENT_MS,
+  verifyPayment,
   type CheckoutBody,
   type Line,
   type Order,
@@ -32,14 +47,16 @@ import {
 import { formatWhen } from '@/lib/datetime'
 import { errorMessage } from '@/lib/errors'
 import { formatRupees } from '@/lib/money'
+import { openCheckout } from '@/lib/razorpay'
 import { cn } from '@/lib/utils'
 
 /**
  * /checkout (D-036).
  * - ?event=<slug>&t=<tier>:<n>: the selection. Prices come from the server (quote), a promo
  *   code can be applied, and "Reserve tickets" creates the hold.
- * - ?order=<id>: a hold. Shows the countdown (server time), the locked totals, Pay and
- *   Cancel; when time runs out, the seats are released and the buyer can try again.
+ * - ?order=<id>: a hold. Shows the countdown (server time), the locked totals, Pay (Razorpay
+ *   Checkout, D-043) and Cancel; when time runs out, the seats are released and the buyer
+ *   can try again. Once the server says paid, it shows the confirmation.
  */
 export function CheckoutPage() {
   useDocumentTitle('Checkout')
@@ -362,18 +379,27 @@ function withOffset(order: Order): HeldOrder {
   return { order, offset: clockOffset(order.server_now) }
 }
 
+type PayPhase = 'idle' | 'opening' | 'checkout' | 'confirming' | 'slow'
+type PayProblem =
+  { kind: 'not_set_up' } | { kind: 'dismissed' } | { kind: 'failed' | 'error'; message: string }
+
 function OrderView({ id }: { id: string }) {
   const queryClient = useQueryClient()
-  const [payNote, setPayNote] = useState(false)
+  const [phase, setPhase] = useState<PayPhase>('idle')
+  const [problem, setProblem] = useState<PayProblem | null>(null)
+  const [paymentStarted, setPaymentStarted] = useState(false)
 
   const query = useQuery({
     queryKey: ['order', id],
     queryFn: async ({ signal }) => withOffset(await getOrder(id, signal)),
     retry: false,
-    // Once the timer reads 0, keep asking until the server has released the seats (its
-    // clock may be a moment behind ours, and it releases on read).
     refetchInterval: (q) => {
       const held = q.state.data
+      // After Checkout says "paid", ask every 2 seconds until the server agrees (it
+      // confirms only from Razorpay's own word: the verify call, the webhook or the cron).
+      if (phase === 'confirming' && held?.order.status !== 'paid') return CONFIRM_POLL_MS
+      // Once the timer reads 0, keep asking until the server has released the seats (its
+      // clock may be a moment behind ours, and it releases on read).
       return held?.order.status === 'pending_payment' &&
         msLeft(held.order.hold_expires_at, held.offset) === 0
         ? 2_000
@@ -393,10 +419,20 @@ function OrderView({ id }: { id: string }) {
     if (!timeUp) return
     void refetch()
   }, [timeUp, refetch])
-  const released = order?.status === 'expired'
+  const status = order?.status
   useEffect(() => {
-    if (released && slug) void queryClient.invalidateQueries({ queryKey: ['public-event', slug] })
-  }, [released, slug, queryClient])
+    if (status && status !== 'pending_payment' && slug)
+      void queryClient.invalidateQueries({ queryKey: ['public-event', slug] })
+    if (status === 'paid' || status === 'refund_pending' || status === 'refunded')
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+  }, [status, slug, queryClient])
+
+  // Stop the fast polling after a minute; the webhook and the cron still finish the job.
+  useEffect(() => {
+    if (phase !== 'confirming') return
+    const timer = setTimeout(() => setPhase('slow'), CONFIRM_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [phase])
 
   const cancel = useMutation({
     mutationFn: () => cancelOrder(id),
@@ -406,6 +442,55 @@ function OrderView({ id }: { id: string }) {
       if (o.event) void queryClient.invalidateQueries({ queryKey: ['public-event', o.event.slug] })
     },
   })
+
+  async function pay() {
+    setProblem(null)
+    setPhase('opening')
+    try {
+      const options = await startPayment(id)
+      setPaymentStarted(true)
+      await openCheckout(options, {
+        onSuccess: (response) => {
+          setProblem(null)
+          setPhase('confirming')
+          // The server checks the signature and asks Razorpay; if this call fails, the
+          // webhook or the reconcile cron still confirms the payment, so polling goes on.
+          verifyPayment(response)
+            .then(() => refetch())
+            .catch(() => undefined)
+        },
+        onDismiss: () => {
+          setPhase((p) => (p === 'checkout' || p === 'opening' ? 'idle' : p))
+          setProblem((p) => p ?? { kind: 'dismissed' })
+        },
+        onFailure: (response) =>
+          setProblem({
+            kind: 'failed',
+            message: response.error?.description ?? 'The payment didn’t go through.',
+          }),
+      })
+      setPhase((p) => (p === 'opening' ? 'checkout' : p))
+    } catch (err) {
+      setPhase('idle')
+      if (isPaymentsNotSetUp(err)) {
+        setProblem({ kind: 'not_set_up' })
+      } else {
+        setProblem({
+          kind: 'error',
+          message:
+            err instanceof ApiError
+              ? err.message
+              : 'We couldn’t open the payment window. Check your connection and try again.',
+        })
+        if (err instanceof ApiError && err.status === 409) void refetch()
+      }
+    }
+  }
+
+  function checkAgain() {
+    setPhase('confirming')
+    void refetch()
+  }
 
   if (query.isPending) return <Loading label="Loading your order…" />
   if (query.isError || !order) {
@@ -437,6 +522,9 @@ function OrderView({ id }: { id: string }) {
     )
   }
 
+  if (order.status === 'paid') return <Confirmed order={order} />
+
+  const confirming = phase === 'confirming' || phase === 'slow'
   const expired = order.status === 'expired' || timeUp
   const ev = order.event
   const retryParams = new URLSearchParams([
@@ -445,15 +533,17 @@ function OrderView({ id }: { id: string }) {
   ])
   const tryAgain = `/checkout?${retryParams.toString()}`
   const urgent = left <= URGENT_MS
+  const tooLate = left < MIN_MS_TO_PAY
+  const holding = pending && !timeUp
 
   return (
     <Shell>
       {ev && <BackLink to={`/e/${ev.slug}`}>Back to event</BackLink>}
       <h1 className="mt-2 text-[28px] leading-[1.2] font-semibold">
-        {pending && !timeUp ? 'Your seats are held' : 'Your order'}
+        {holding ? 'Your seats are held' : 'Your order'}
       </h1>
 
-      {pending && !timeUp && (
+      {holding && (
         <div
           className={cn(
             'mt-6 flex items-center justify-between gap-4 rounded-lg border p-5 transition-colors duration-(--pv-color-duration)',
@@ -478,9 +568,33 @@ function OrderView({ id }: { id: string }) {
           </p>
         </div>
       )}
-      {pending && !timeUp && <MinuteAnnouncer ms={left} />}
+      {holding && <MinuteAnnouncer ms={left} />}
 
-      {expired && (
+      {expired && (paymentStarted || confirming) && (
+        <div className="mt-6">
+          <Notice
+            tone="urgent"
+            icon={<TimerOff className="size-5" />}
+            title="Your hold ended during payment"
+          >
+            If money was taken, we’ll confirm your tickets if the seats are still free, or refund
+            you in full automatically. Your orders on your account will show which.
+          </Notice>
+          <div className="mt-4 flex flex-col gap-2">
+            <Link to="/account" className={buttonVariants({ size: 'lg', className: 'w-full' })}>
+              See your orders
+            </Link>
+            <Link
+              to={tryAgain}
+              className={buttonVariants({ size: 'lg', variant: 'ghost', className: 'w-full' })}
+            >
+              Start a new checkout
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {expired && !paymentStarted && !confirming && (
         <div className="mt-6">
           <Notice
             tone="urgent"
@@ -515,6 +629,29 @@ function OrderView({ id }: { id: string }) {
         </div>
       )}
 
+      {order.status === 'refund_pending' && (
+        <div className="mt-6">
+          <Notice
+            tone="neutral"
+            icon={<RotateCcw className="size-5" />}
+            title="Your payment is being refunded"
+          >
+            Your payment arrived after the hold ended and the seats had gone, so we’re refunding{' '}
+            {formatRupees(order.total_paise)} in full. Refunds usually reach you within 5 to 7
+            working days.
+          </Notice>
+        </div>
+      )}
+
+      {order.status === 'refunded' && (
+        <div className="mt-6">
+          <Notice tone="neutral" icon={<RotateCcw className="size-5" />} title="Refunded">
+            {formatRupees(order.total_paise)} went back to the way you paid. It usually reaches you
+            within 5 to 7 working days.
+          </Notice>
+        </div>
+      )}
+
       <section className="mt-6 rounded-lg border border-border bg-card p-5">
         {ev && (
           <EventSummary
@@ -534,43 +671,187 @@ function OrderView({ id }: { id: string }) {
         />
       </section>
 
-      {pending && !timeUp && (
+      {holding && (
         <div className="mt-6 flex flex-col gap-3">
-          <Button size="lg" className="h-14 rounded-xl text-base" onClick={() => setPayNote(true)}>
-            Pay {formatRupees(order.total_paise)}
-          </Button>
-          {payNote && (
-            <Notice
-              tone="neutral"
-              icon={<Info className="size-5" />}
-              title="Payment arrives in the next update"
-            >
-              Nothing has been charged. Your seats stay held until the timer runs out.
-            </Notice>
-          )}
-          <Button
-            variant="ghost"
-            size="lg"
-            disabled={cancel.isPending}
-            onClick={() => cancel.mutate()}
-          >
-            {cancel.isPending ? 'Releasing seats…' : 'Cancel and release seats'}
-          </Button>
-          {cancel.isError && (
-            <p role="alert" className="text-center text-sm text-danger">
-              {errorMessage(cancel.error)}
-            </p>
+          {confirming ? (
+            <ConfirmingNotice slow={phase === 'slow'} onCheckAgain={checkAgain} />
+          ) : (
+            <>
+              <Button
+                size="lg"
+                className="h-14 rounded-xl text-base"
+                disabled={phase !== 'idle' || tooLate}
+                onClick={() => void pay()}
+              >
+                {phase === 'opening' ? (
+                  <>
+                    <LoaderCircle aria-hidden className="size-5 animate-spin" />
+                    Opening payment…
+                  </>
+                ) : phase === 'checkout' ? (
+                  'Finish paying in the Razorpay window'
+                ) : (
+                  `Pay ${formatRupees(order.total_paise)}`
+                )}
+              </Button>
+              {tooLate && (
+                <p className="text-center text-sm text-muted-foreground">
+                  Less than 30 seconds left, which isn’t enough time to pay.
+                </p>
+              )}
+              <PayProblemNotice problem={problem} />
+              <Button
+                variant="ghost"
+                size="lg"
+                disabled={cancel.isPending || phase !== 'idle'}
+                onClick={() => cancel.mutate()}
+              >
+                {cancel.isPending ? 'Releasing seats…' : 'Cancel and release seats'}
+              </Button>
+              {cancel.isError && (
+                <p role="alert" className="text-center text-sm text-danger">
+                  {errorMessage(cancel.error)}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
+    </Shell>
+  )
+}
 
-      {order.status === 'paid' && (
+/** A hold with less time left than this can't start a payment (D-043). */
+const MIN_MS_TO_PAY = 30_000
+
+function PayProblemNotice({ problem }: { problem: PayProblem | null }) {
+  if (!problem) return null
+  if (problem.kind === 'not_set_up')
+    return (
+      <Notice tone="neutral" icon={<Info className="size-5" />} title="Payments aren’t set up yet">
+        This Pravesh server has no Razorpay test keys yet, so it can’t take payments. Nothing has
+        been charged, and your seats stay held until the timer runs out.
+      </Notice>
+    )
+  if (problem.kind === 'dismissed')
+    return (
+      <Notice tone="neutral" icon={<Info className="size-5" />} title="Payment window closed">
+        Nothing was charged. Your seats stay held until the timer runs out, so you can pay again.
+      </Notice>
+    )
+  return (
+    <Notice
+      tone="danger"
+      icon={<AlertTriangle className="size-5" />}
+      title={problem.kind === 'failed' ? 'The payment didn’t go through' : 'Payment couldn’t start'}
+    >
+      {problem.message} Your seats stay held until the timer runs out, so you can try again.
+    </Notice>
+  )
+}
+
+function ConfirmingNotice({ slow, onCheckAgain }: { slow: boolean; onCheckAgain: () => void }) {
+  if (!slow)
+    return (
+      <Notice
+        tone="neutral"
+        icon={<LoaderCircle className="size-5 animate-spin" />}
+        title="Confirming your payment…"
+      >
+        This usually takes a few seconds. Please keep this page open.
+      </Notice>
+    )
+  return (
+    <>
+      <Notice
+        tone="neutral"
+        icon={<Clock className="size-5" />}
+        title="Still confirming your payment"
+      >
+        Razorpay hasn’t confirmed it yet. You won’t be charged twice: if money was taken, your order
+        is confirmed or refunded automatically, and Your orders will show it.
+      </Notice>
+      <Button variant="secondary" size="lg" onClick={onCheckAgain}>
+        Check again
+      </Button>
+    </>
+  )
+}
+
+/** The order is paid: the one celebratory moment in the app (DESIGN.md, Motion). */
+function Confirmed({ order }: { order: Order }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    heading.current?.focus()
+  }, [])
+  const ev = order.event
+  const count = order.ticket_count
+  return (
+    <Shell>
+      <div className="animate-confirm-in">
+        <div className="flex flex-col items-center pt-4 text-center">
+          <span
+            aria-hidden
+            className="grid size-16 animate-confirm-check place-items-center rounded-full bg-success/12 text-success"
+          >
+            <Check className="size-8" strokeWidth={2.5} />
+          </span>
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="mt-4 text-[32px] leading-[1.15] font-semibold outline-none"
+          >
+            You’re in!
+          </h1>
+          <p className="mt-2 text-text-secondary">
+            Payment received. Your {count === 1 ? 'ticket is' : `${count} tickets are`} confirmed.
+          </p>
+        </div>
+
+        <section className="mt-8 rounded-lg border border-border bg-card p-5">
+          {ev && (
+            <EventSummary
+              title={ev.title}
+              startsAt={ev.starts_at}
+              timeZone={ev.timezone}
+              venue={[ev.venue_name, ev.city].filter(Boolean).join(' · ')}
+            />
+          )}
+          <Lines lines={order.items} problems={{}} />
+          <Totals
+            count={count}
+            promo={order.promo_code}
+            subtotal_paise={order.subtotal_paise}
+            discount_paise={order.discount_paise}
+            total_paise={order.total_paise}
+            paid
+          />
+        </section>
+
         <div className="mt-6">
-          <Notice tone="neutral" icon={<Ticket className="size-5" />} title="Paid">
-            Your tickets are confirmed.
+          <Notice
+            tone="neutral"
+            icon={<Ticket className="size-5" />}
+            title="Your tickets will appear here soon"
+          >
+            We’re getting your QR tickets ready. You’ll find them on this page and in Your orders.
           </Notice>
         </div>
-      )}
+
+        <div className="mt-6 flex flex-col gap-2">
+          <Link to="/account" className={buttonVariants({ size: 'lg', className: 'w-full' })}>
+            See your orders
+          </Link>
+          {ev && (
+            <Link
+              to={`/e/${ev.slug}`}
+              className={buttonVariants({ size: 'lg', variant: 'ghost', className: 'w-full' })}
+            >
+              Back to event
+            </Link>
+          )}
+        </div>
+      </div>
     </Shell>
   )
 }
@@ -641,9 +922,11 @@ function Totals({
   subtotal_paise,
   discount_paise,
   total_paise,
+  paid = false,
 }: {
   count: number
   promo: string | null
+  paid?: boolean
 } & Pick<Quote, 'subtotal_paise' | 'discount_paise' | 'total_paise'>) {
   return (
     <dl className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
@@ -661,7 +944,7 @@ function Totals({
       )}
       <div className="flex items-baseline justify-between gap-3">
         <dt className="font-semibold">
-          Total for {count} {count === 1 ? 'ticket' : 'tickets'}
+          {paid ? 'Paid' : 'Total'} for {count} {count === 1 ? 'ticket' : 'tickets'}
         </dt>
         <dd className="text-lg leading-[1.2] font-semibold text-bulb tabular-nums">
           {formatRupees(total_paise)}

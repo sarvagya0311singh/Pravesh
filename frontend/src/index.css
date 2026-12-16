@@ -136,6 +136,25 @@
   /* The one ambient animation: marquee bulbs (two alternating groups, offset by half a cycle). */
   --animate-twinkle: pv-twinkle var(--pv-twinkle-duration) ease-in-out infinite;
 
+  /* The one celebratory moment: the order confirmation enters once (never loops). With
+     reduced motion the global rule below makes it instant. */
+  --animate-confirm-in: pv-confirm-in 420ms var(--pv-ease-out) both;
+  --animate-confirm-check: pv-confirm-check 360ms var(--pv-ease-out) 120ms both;
+
+  @keyframes pv-confirm-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
+  }
+
+  @keyframes pv-confirm-check {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
   @keyframes pv-twinkle {
     0%,
     100% {

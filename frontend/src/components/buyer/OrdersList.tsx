@@ -12,7 +12,8 @@ const STATUS_TONE: Record<OrderStatus, string> = {
   paid: 'text-success',
   expired: 'text-muted-foreground',
   cancelled: 'text-muted-foreground',
-  refunded: 'text-muted-foreground',
+  refund_pending: 'text-text-secondary',
+  refunded: 'text-text-secondary',
 }
 
 function ticketsLabel(order: Order): string {
@@ -55,9 +56,11 @@ export function OrdersList() {
             <li key={order.id}>
               <Link
                 to={
-                  order.status === 'pending_payment' || !order.event
-                    ? `/checkout?order=${order.id}`
-                    : `/e/${order.event.slug}`
+                  order.status === 'expired' || order.status === 'cancelled'
+                    ? order.event
+                      ? `/e/${order.event.slug}`
+                      : `/checkout?order=${order.id}`
+                    : `/checkout?order=${order.id}`
                 }
                 className="hover:bg-raised -mx-2 flex min-h-11 press items-start justify-between gap-4 rounded-lg px-2 py-3"
               >

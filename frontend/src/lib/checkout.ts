@@ -2,10 +2,11 @@
  * Checkout and orders API (D-036, D-037): quotes, seat holds, orders. Prices always come from
  * the server; the browser only says which tiers and how many.
  */
-import { apiFetch } from '@/lib/api'
+import { ApiError, apiFetch } from '@/lib/api'
 import type { PublicTier } from '@/lib/catalogue'
 
-export type OrderStatus = 'pending_payment' | 'paid' | 'expired' | 'cancelled' | 'refunded'
+export type OrderStatus =
+  'pending_payment' | 'paid' | 'expired' | 'cancelled' | 'refund_pending' | 'refunded'
 
 export interface CheckoutItem {
   tier_id: string
@@ -78,6 +79,49 @@ export function cancelOrder(id: string): Promise<Order> {
 export function listMyOrders(signal?: AbortSignal): Promise<Order[]> {
   return apiFetch('/api/me/orders', { signal })
 }
+
+// --- Payment (D-041, D-043) ----------------------------------------------------------------
+
+/** What Razorpay Checkout needs, from POST /api/orders/{id}/pay. */
+export interface PayOptions {
+  order_id: string
+  key_id: string
+  razorpay_order_id: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  prefill: { name: string; email: string }
+  /** Seconds left on the hold. */
+  timeout: number
+}
+
+export interface VerifyResult {
+  order_id: string
+  /** "paid", "processing" (not captured yet), or the order's status. */
+  status: string
+}
+
+export function startPayment(orderId: string): Promise<PayOptions> {
+  return apiFetch(`/api/orders/${encodeURIComponent(orderId)}/pay`, { method: 'POST' })
+}
+
+export function verifyPayment(body: {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}): Promise<VerifyResult> {
+  return apiFetch('/api/payments/verify', { method: 'POST', body })
+}
+
+/** The server has no Razorpay keys (D-045). */
+export function isPaymentsNotSetUp(err: unknown): boolean {
+  return err instanceof ApiError && err.body.code === 'payments_not_configured'
+}
+
+/** How long to keep asking for "paid" after Checkout reports success. */
+export const CONFIRM_POLL_MS = 2_000
+export const CONFIRM_TIMEOUT_MS = 60_000
 
 // --- The selection a checkout link asks for ------------------------------------------------
 
@@ -181,5 +225,6 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   paid: 'Paid',
   expired: 'Hold expired',
   cancelled: 'Cancelled',
+  refund_pending: 'Refund on its way',
   refunded: 'Refunded',
 }

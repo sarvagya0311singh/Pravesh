@@ -195,14 +195,20 @@ test('the hold counts down by server time and offers pay and cancel', async () =
     'GET /api/auth/me': ME,
     'GET /api/orders/o1': { status: 200, body: order() },
     'POST /api/orders/o1/cancel': { status: 200, body: order({ status: 'cancelled' }) },
+    'POST /api/orders/o1/pay': {
+      status: 503,
+      body: { detail: 'Payments aren’t set up yet.', code: 'payments_not_configured' },
+    },
   })
   renderRoute('/checkout?order=o1')
   const timer = await screen.findByRole('timer')
   expect(timer).toHaveTextContent('09:59')
   expect(timer).not.toHaveClass('text-urgency')
 
+  // No Razorpay keys on the server: a clear message, and the hold carries on.
   await user.click(screen.getByRole('button', { name: 'Pay ₹998' }))
-  expect(screen.getByText('Payment arrives in the next update')).toBeInTheDocument()
+  expect(await screen.findByText('Payments aren’t set up yet')).toBeInTheDocument()
+  expect(screen.getByRole('timer')).toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Cancel and release seats' }))
   expect(await screen.findByText('Order cancelled')).toBeInTheDocument()
@@ -261,17 +267,200 @@ test('your orders on the account page', async () => {
     'GET /api/auth/me': ME,
     'GET /api/me/orders': {
       status: 200,
-      body: [order(), order({ id: 'o0', status: 'expired', total_paise: 149900 })],
+      body: [
+        order(),
+        order({ id: 'o0', status: 'expired', total_paise: 149900 }),
+        order({ id: 'o2', status: 'paid' }),
+        order({ id: 'o3', status: 'refunded' }),
+      ],
     },
   })
   renderRoute('/account')
   const list = await screen.findByRole('region', { name: 'Your orders' })
   const rows = await within(list).findAllByRole('listitem')
-  expect(rows).toHaveLength(2)
+  expect(rows).toHaveLength(4)
   expect(rows[0]).toHaveTextContent('Monsoon Gig')
   expect(rows[0]).toHaveTextContent('2 × General')
   expect(rows[0]).toHaveTextContent('₹998')
   expect(rows[0]).toHaveTextContent('On hold')
   expect(within(rows[0]).getByRole('link')).toHaveAttribute('href', '/checkout?order=o1')
   expect(rows[1]).toHaveTextContent('Hold expired')
+  expect(rows[2]).toHaveTextContent('Paid')
+  expect(within(rows[2]).getByRole('link')).toHaveAttribute('href', '/checkout?order=o2')
+  expect(rows[3]).toHaveTextContent('Refunded')
+})
+
+// --- Payment (Razorpay Checkout is replaced by a fake; the server decides "paid") ---------
+
+const PAY_OPTIONS = {
+  order_id: 'o1',
+  key_id: 'rzp_test_abc',
+  razorpay_order_id: 'order_rzp1',
+  amount: 99800,
+  currency: 'INR',
+  name: 'Pravesh',
+  description: 'Monsoon Gig',
+  prefill: { name: 'B', email: 'b@example.com' },
+  timeout: 599,
+}
+
+type FakeOptions = Record<string, unknown> & {
+  handler: (r: unknown) => void
+  modal: { ondismiss: () => void }
+}
+
+/** A stand-in for window.Razorpay. `behave` runs when Checkout opens. */
+function fakeCheckout(
+  behave: (options: FakeOptions, fail: (r: unknown) => void) => void,
+): FakeOptions[] {
+  const opened: FakeOptions[] = []
+  class FakeRazorpay {
+    private failed: (r: unknown) => void = () => undefined
+    private options: FakeOptions
+    constructor(options: FakeOptions) {
+      this.options = options
+      opened.push(options)
+    }
+    on(_event: string, handler: (r: unknown) => void) {
+      this.failed = handler
+    }
+    open() {
+      setTimeout(() => behave(this.options, this.failed), 0)
+    }
+  }
+  vi.stubGlobal('Razorpay', FakeRazorpay)
+  return opened
+}
+
+test('paying opens Checkout and waits for the server to confirm', async () => {
+  const user = userEvent.setup()
+  const opened = fakeCheckout((options) =>
+    options.handler({
+      razorpay_payment_id: 'pay_1',
+      razorpay_order_id: 'order_rzp1',
+      razorpay_signature: 'sig',
+    }),
+  )
+  let verified: unknown = null
+  let readsAfterVerify = 0
+  const api = mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': () => {
+      if (verified) readsAfterVerify += 1
+      // Razorpay hasn't captured it at first: the page keeps asking until "paid".
+      return {
+        status: 200,
+        body:
+          readsAfterVerify >= 3
+            ? order({ status: 'paid', paid_at: '2026-12-16T10:01:00Z' })
+            : order(),
+      }
+    },
+    'POST /api/orders/o1/pay': { status: 200, body: PAY_OPTIONS },
+    'POST /api/payments/verify': (init) => {
+      verified = JSON.parse(String(init?.body))
+      return { status: 200, body: { order_id: 'o1', status: 'processing' } }
+    },
+    'GET /api/me/orders': { status: 200, body: [] },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+
+  await user.click(await screen.findByRole('button', { name: 'Pay ₹998' }))
+
+  expect(await screen.findByText('Confirming your payment…')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Cancel and release seats' })).not.toBeInTheDocument()
+  expect(opened).toHaveLength(1)
+  expect(opened[0]).toMatchObject({
+    key: 'rzp_test_abc',
+    order_id: 'order_rzp1',
+    amount: 99800,
+    currency: 'INR',
+    name: 'Pravesh',
+    description: 'Monsoon Gig',
+    prefill: { name: 'B', email: 'b@example.com' },
+    theme: { color: '#D4A853' },
+    timeout: 599,
+  })
+  expect(verified).toEqual({
+    razorpay_payment_id: 'pay_1',
+    razorpay_order_id: 'order_rzp1',
+    razorpay_signature: 'sig',
+  })
+
+  const heading = await screen.findByRole('heading', { name: 'You’re in!' }, { timeout: 8_000 })
+  expect(heading).toHaveFocus()
+  expect(screen.getByText('Your tickets will appear here soon')).toBeInTheDocument()
+  expect(screen.getByText('Paid for 2 tickets')).toBeInTheDocument()
+  expect(readsAfterVerify).toBeGreaterThanOrEqual(3)
+  // The browser never told the server "paid"; only verify (a server-side check) was sent.
+  const posts = api.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(posts.map(([url]) => new URL(String(url), 'http://x').pathname)).toEqual([
+    '/api/orders/o1/pay',
+    '/api/payments/verify',
+  ])
+}, 15_000)
+
+test('closing Checkout keeps the hold so you can pay again', async () => {
+  const user = userEvent.setup()
+  fakeCheckout((options) => options.modal.ondismiss())
+  mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order() },
+    'POST /api/orders/o1/pay': { status: 200, body: PAY_OPTIONS },
+  })
+  renderRoute('/checkout?order=o1')
+
+  await user.click(await screen.findByRole('button', { name: 'Pay ₹998' }))
+
+  expect(await screen.findByText('Payment window closed')).toBeInTheDocument()
+  expect(screen.getByRole('timer')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Pay ₹998' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Cancel and release seats' })).toBeEnabled()
+})
+
+test('a failed payment says why and keeps the hold', async () => {
+  const user = userEvent.setup()
+  fakeCheckout((options, fail) => {
+    fail({ error: { description: 'Your card was declined.' } })
+    options.modal.ondismiss()
+  })
+  mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order() },
+    'POST /api/orders/o1/pay': { status: 200, body: PAY_OPTIONS },
+  })
+  renderRoute('/checkout?order=o1')
+
+  await user.click(await screen.findByRole('button', { name: 'Pay ₹998' }))
+
+  expect(await screen.findByText('The payment didn’t go through')).toBeInTheDocument()
+  expect(screen.getByText(/Your card was declined\./)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Pay ₹998' })).toBeEnabled()
+})
+
+test('a paid order shows the confirmation', async () => {
+  mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order({ status: 'paid' }) },
+    'GET /api/me/orders': { status: 200, body: [] },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+  expect(await screen.findByRole('heading', { name: 'You’re in!' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'See your orders' })).toHaveAttribute('href', '/account')
+  expect(screen.queryByRole('timer')).not.toBeInTheDocument()
+})
+
+test('a late payment whose seats had gone shows the refund', async () => {
+  mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order({ status: 'refund_pending' }) },
+    'GET /api/me/orders': { status: 200, body: [] },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+  expect(await screen.findByText('Your payment is being refunded')).toBeInTheDocument()
+  expect(screen.getByText(/refunding ₹998 in full/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Pay/ })).not.toBeInTheDocument()
 })

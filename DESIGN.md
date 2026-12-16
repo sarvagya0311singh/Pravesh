@@ -374,6 +374,7 @@ Motion is quick, tactile and functional. Tokens: `--pv-ease-out: cubic-bezier(0.
 - **Colour, background and border changes:** ~**200ms** with `--pv-ease-out` (stub selection, hover fills).
 - **UI transitions** (sheets, dialogs, toasts, step changes) stay **under 300ms**. Enter with ease-out; exits are faster (~150ms). Animate only `transform` and `opacity`.
 - **One ambient animation:** the marquee bulbs' twinkle (1.6s ease-in-out, infinite, alternating groups). Nothing else in the app loops or animates on its own: no shimmer, no pulsing badges, no auto-carousels. Loading spinners are the only exception, while something is actually loading.
+- **One celebratory moment:** the order confirmation ("You're in!") enters once: the content fades in and rises (opacity 0 → 1, `translateY(12px) scale(0.98)` → none, **420ms** `--pv-ease-out`), and the Signal Green check follows 120ms later (opacity 0 → 1, `scale(0.6)` → 1, 360ms). It plays once per visit to a paid order, never loops, and is instant with reduced motion. This is the only entrance above 300ms; nowhere else celebrates.
 - **Hover** effects apply only under `(hover: hover) and (pointer: fine)`. In this codebase Tailwind's `hover:` variant is redefined to that media query, so `hover:` utilities are safe to use.
 - **Reduced motion:** always respect `prefers-reduced-motion: reduce`. Transitions become instant, the bulbs stay steady and lit, and nothing moves on its own. The press scale may stay because it is user-initiated, and the global rule makes it instant.
 
