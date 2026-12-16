@@ -34,16 +34,26 @@ test('protected route renders for a logged-in user', async () => {
   expect(screen.getByRole('heading', { name: 'Become an organiser' })).toBeInTheDocument()
 })
 
-test('organiser pages turn buyers away with a way forward', async () => {
+test('organiser pages turn buyers away with a prompt to become an organiser', async () => {
   mockApi({ 'GET /api/auth/me': { status: 200, body: BUYER } })
   renderRoute('/organiser')
   expect(
     await screen.findByRole('heading', { name: 'This page is for organisers' }),
   ).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Go to your account' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Become an organiser' })).toHaveAttribute(
     'href',
-    '/account',
+    '/account#become-organiser',
   )
+})
+
+test('organiser pages send logged-out visitors to /login', async () => {
+  mockApi({
+    'GET /api/auth/me': { status: 401, body: { detail: 'You need to log in.' } },
+    'GET /api/auth/providers': { status: 200, body: { google: false } },
+  })
+  const router = renderRoute('/organiser/events/new')
+  expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+  expect(router.state.location.state).toEqual({ from: '/organiser/events/new' })
 })
 
 test('organiser pages open for organisers', async () => {
@@ -52,7 +62,9 @@ test('organiser pages open for organisers', async () => {
       status: 200,
       body: { ...BUYER, role: 'organiser', organiser_name: 'Asha Live' },
     },
+    'GET /api/organiser/events': { status: 200, body: [] },
   })
   renderRoute('/organiser')
-  expect(await screen.findByRole('heading', { name: 'Asha Live dashboard' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Your events' })).toBeInTheDocument()
+  expect(await screen.findByText('No events yet')).toBeInTheDocument()
 })

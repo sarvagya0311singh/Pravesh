@@ -27,6 +27,8 @@ export default defineConfig(({ mode }) => {
       // Vite forwards it, so there are no CORS issues and no hard-coded API URL.
       proxy: {
         '/api': { target: `http://localhost:${apiPort}`, changeOrigin: true },
+        // Uploaded covers in development (local storage, D-028b)
+        '/media': { target: `http://localhost:${apiPort}`, changeOrigin: true },
       },
     },
     test: {

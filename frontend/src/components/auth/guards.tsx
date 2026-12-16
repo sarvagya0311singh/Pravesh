@@ -59,10 +59,14 @@ export function RequireRole({ roles }: { roles: Role[] }) {
         ) : (
           <CenteredMessage title="This page is for organisers">
             <p className="mt-2 text-sm text-muted-foreground">
-              Switch on organiser mode from your account to sell tickets to your own events.
+              Become an organiser from your account to sell tickets to your own events. It takes a
+              moment, and you can still buy tickets as usual.
             </p>
-            <Link to="/account" className={buttonVariants({ className: 'mt-6 w-full' })}>
-              Go to your account
+            <Link
+              to="/account#become-organiser"
+              className={buttonVariants({ className: 'mt-6 w-full' })}
+            >
+              Become an organiser
             </Link>
           </CenteredMessage>
         )

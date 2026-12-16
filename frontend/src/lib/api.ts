@@ -60,17 +60,24 @@ export async function apiFetch<T>(
   path: string,
   options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
+  const isForm = options.body instanceof FormData
+  const hasJson = options.body !== undefined && !isForm
   let res: Response
   try {
     res = await fetch(path, {
       method: options.method ?? 'GET',
       signal: options.signal,
       credentials: 'same-origin',
+      // For FormData the browser sets the multipart Content-Type (with its boundary) itself.
       headers: {
         Accept: 'application/json',
-        ...(options.body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(hasJson && { 'Content-Type': 'application/json' }),
       },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: isForm
+        ? (options.body as FormData)
+        : hasJson
+          ? JSON.stringify(options.body)
+          : undefined,
     })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err

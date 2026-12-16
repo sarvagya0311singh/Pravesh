@@ -44,7 +44,10 @@ function OrganiserSection({ user }: { user: User }) {
 
   const server = fieldErrors(becomeOrganiser.error)
   return (
-    <section className="rounded-lg border border-border bg-card p-6">
+    <section
+      id="become-organiser"
+      className="scroll-mt-6 rounded-lg border border-border bg-card p-6"
+    >
       <h2 className="text-xl leading-[1.3] font-semibold">Become an organiser</h2>
       <p className="mt-2 text-sm text-muted-foreground">
         Sell tickets to your own events. You can still buy tickets as usual.
