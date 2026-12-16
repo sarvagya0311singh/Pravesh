@@ -58,6 +58,8 @@ export function voidReasonLabel(reason: string | null): string {
   switch (reason) {
     case 'refunded':
       return 'This order was refunded.'
+    case 'organiser_refund':
+      return 'The organiser refunded this order.'
     case 'event_cancelled':
       return 'The event was cancelled.'
     default:

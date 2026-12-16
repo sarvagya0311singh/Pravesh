@@ -1,4 +1,4 @@
-import { ChevronLeft, ExternalLink, ScanLine } from 'lucide-react'
+import { ChartColumn, ChevronLeft, ExternalLink, ScanLine } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
@@ -75,6 +75,15 @@ function Editor({ event }: { event: EventDetail }) {
           </div>
         </div>
         <div className="flex gap-2">
+          {event.status !== 'draft' && (
+            <Link
+              to={`/organiser/events/${event.id}/dashboard`}
+              className={buttonVariants({ variant: 'ghost' })}
+            >
+              <ChartColumn aria-hidden />
+              Dashboard
+            </Link>
+          )}
           {event.status === 'published' && (
             <Link to={`/scan/${event.id}`} className={buttonVariants({ variant: 'ghost' })}>
               <ScanLine aria-hidden />
@@ -119,7 +128,14 @@ function Editor({ event }: { event: EventDetail }) {
             <ConfirmButton
               variant="destructive"
               title={`Cancel “${event.title}”?`}
-              description="Buyers will see that it's cancelled and you can't undo this. Refunds for sold tickets come in a later milestone."
+              description={
+                <>
+                  You can't undo this. Buyers see that it's cancelled, every ticket stops working at
+                  the door, and{' '}
+                  <strong className="text-foreground">everyone who paid gets a full refund</strong>{' '}
+                  and an email saying the event was cancelled. Follow the refunds on the dashboard.
+                </>
+              }
               confirmLabel="Cancel event"
               destructive
               disabled={cancel.isPending}

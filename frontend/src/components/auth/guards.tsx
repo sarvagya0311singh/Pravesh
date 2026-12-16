@@ -56,6 +56,12 @@ export function RequireRole({ roles }: { roles: Role[] }) {
       {(role) =>
         roles.includes(role) ? (
           <Outlet />
+        ) : !roles.includes('organiser') ? (
+          <CenteredMessage title="This page is for admins">
+            <p className="mt-2 text-sm text-muted-foreground">
+              Your account doesn't have admin access.
+            </p>
+          </CenteredMessage>
         ) : (
           <CenteredMessage title="This page is for organisers">
             <p className="mt-2 text-sm text-muted-foreground">

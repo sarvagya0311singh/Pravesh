@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, NavLink } from 'react-router'
 
 import { Wordmark } from '@/components/layout/Wordmark'
 import { useAuth } from '@/hooks/useAuth'
+import { cn } from '@/lib/utils'
+
+const navItem = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'inline-flex min-h-11 items-center text-sm font-medium transition-colors duration-(--pv-color-duration)',
+    isActive ? 'text-gold-text' : 'text-muted-foreground hover:text-foreground',
+  )
 
 /** Organiser dashboard frame: desktop-first, quiet (DESIGN.md "Organiser dashboard"). */
 export function OrganiserLayout({ children }: { children: ReactNode }) {
@@ -13,12 +20,14 @@ export function OrganiserLayout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between px-6">
           <div className="flex items-center gap-6">
             <Wordmark />
-            <Link
-              to="/organiser"
-              className="inline-flex min-h-11 items-center text-sm font-medium text-foreground"
-            >
+            <NavLink to="/organiser" end className={navItem}>
               Events
-            </Link>
+            </NavLink>
+            {user?.role === 'admin' && (
+              <NavLink to="/admin" className={navItem}>
+                Admin
+              </NavLink>
+            )}
           </div>
           <Link
             to="/account"

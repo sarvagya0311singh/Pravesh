@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
@@ -7,12 +8,21 @@ import { buttonVariants } from '@/components/ui/button'
 import { useEventList } from '@/hooks/useEvents'
 import { formatEventDateTime } from '@/lib/datetime'
 import { errorMessage } from '@/lib/errors'
+import { getOverview } from '@/lib/dashboard'
 import { CATEGORY_LABEL } from '@/lib/events'
+import { formatRupees } from '@/lib/money'
 
 const num = (n: number) => n.toLocaleString('en-IN')
 
 export function EventsListPage() {
   const { data: events, isPending, error } = useEventList()
+  // Sold / capacity and net revenue come from the overview endpoint (server-side sums, D-059).
+  const overview = useQuery({
+    queryKey: ['organiser', 'overview'],
+    queryFn: ({ signal }) => getOverview(signal),
+  })
+  const numbers = new Map(overview.data?.events.map((e) => [e.id, e]))
+  const upcoming = overview.data?.upcoming
 
   return (
     <OrganiserLayout>
@@ -22,6 +32,33 @@ export function EventsListPage() {
           Create event
         </Link>
       </div>
+
+      {upcoming && upcoming.events > 0 && (
+        <section
+          aria-label="Upcoming events"
+          className="mt-6 flex flex-wrap gap-x-10 gap-y-3 rounded-lg border border-border bg-card px-4 py-3"
+        >
+          <dl className="contents">
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Upcoming events</dt>
+              <dd className="text-lg font-semibold tabular-nums">{num(upcoming.events)}</dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Tickets sold</dt>
+              <dd className="text-lg font-semibold tabular-nums">
+                {num(upcoming.sold)}
+                <span className="text-muted-foreground"> / {num(upcoming.capacity)}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Net revenue</dt>
+              <dd className="text-lg font-semibold tabular-nums">
+                {formatRupees(upcoming.net_paise)}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
 
       <div className="mt-6">
         <FormAlert message={errorMessage(error)} />
@@ -54,10 +91,13 @@ export function EventsListPage() {
                     Status
                   </th>
                   <th scope="col" className="px-4 text-right font-medium">
-                    Tiers
+                    Sold
                   </th>
                   <th scope="col" className="px-4 text-right font-medium">
-                    Tickets
+                    Net revenue
+                  </th>
+                  <th scope="col" className="px-4">
+                    <span className="sr-only">Pages</span>
                   </th>
                 </tr>
               </thead>
@@ -83,10 +123,31 @@ export function EventsListPage() {
                     <td className="px-4">
                       <StatusChip status={event.status} />
                     </td>
-                    <td className="px-4 text-right tabular-nums">{event.tier_count}</td>
                     <td className="px-4 text-right whitespace-nowrap tabular-nums">
-                      {num(event.total_quantity)}
-                      <span className="text-muted-foreground"> / {num(event.capacity)}</span>
+                      {numbers.has(event.id) ? (
+                        <>
+                          {num(numbers.get(event.id)!.sold)}
+                          <span className="text-muted-foreground">
+                            {' '}
+                            / {num(numbers.get(event.id)!.capacity)}
+                          </span>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="px-4 text-right whitespace-nowrap tabular-nums">
+                      {numbers.has(event.id) ? formatRupees(numbers.get(event.id)!.net_paise) : '—'}
+                    </td>
+                    <td className="px-4 text-right whitespace-nowrap">
+                      {event.status !== 'draft' && (
+                        <Link
+                          to={`/organiser/events/${event.id}/dashboard`}
+                          className="text-gold-text hover:underline"
+                        >
+                          Dashboard <span className="sr-only">for {event.title}</span>
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -11,6 +11,9 @@ import { NotFoundPage } from '@/pages/buyer/NotFoundPage'
 import { TicketPage } from '@/pages/buyer/TicketPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { AdminPage } from '@/pages/admin/AdminPage'
+import { AttendeesPage } from '@/pages/organiser/AttendeesPage'
+import { EventDashboardPage } from '@/pages/organiser/EventDashboardPage'
 import { EventEditorPage } from '@/pages/organiser/EventEditorPage'
 import { EventsListPage } from '@/pages/organiser/EventsListPage'
 import { NewEventPage } from '@/pages/organiser/NewEventPage'
@@ -49,7 +52,13 @@ export const routes: RouteObject[] = [
       { path: '/organiser', element: <EventsListPage /> },
       { path: '/organiser/events/new', element: <NewEventPage /> },
       { path: '/organiser/events/:eventId', element: <EventEditorPage /> },
+      { path: '/organiser/events/:eventId/dashboard', element: <EventDashboardPage /> },
+      { path: '/organiser/events/:eventId/attendees', element: <AttendeesPage /> },
     ],
+  },
+  {
+    element: <RequireRole roles={['admin']} />,
+    children: [{ path: '/admin', element: <AdminPage /> }],
   },
   { path: '*', element: <NotFoundPage /> },
 ]

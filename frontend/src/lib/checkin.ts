@@ -161,7 +161,7 @@ export class ScanGate {
 export function reasonFor(scan: ScanResponse): string {
   switch (scan.result) {
     case 'void':
-      return scan.void_reason === 'refunded'
+      return scan.void_reason === 'refunded' || scan.void_reason === 'organiser_refund'
         ? 'Refunded'
         : scan.void_reason === 'event_cancelled'
           ? 'Event cancelled'

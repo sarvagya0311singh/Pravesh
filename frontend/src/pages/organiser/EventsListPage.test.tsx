@@ -37,6 +37,26 @@ test('lists events with local date, status, tiers and tickets', async () => {
         },
       ],
     },
+    'GET /api/organiser/overview': {
+      status: 200,
+      body: {
+        events: [
+          {
+            id: 'ev1',
+            slug: 'stand-up-night-abc123',
+            title: 'Stand-up Night',
+            status: 'published',
+            starts_at: '2027-12-20T14:30:00Z',
+            timezone: 'Asia/Kolkata',
+            sold: 1240,
+            capacity: 12500,
+            net_paise: 185576200,
+            upcoming: true,
+          },
+        ],
+        upcoming: { events: 1, sold: 1240, capacity: 12500, net_paise: 185576200 },
+      },
+    },
   })
   renderRoute('/organiser')
 
@@ -45,7 +65,14 @@ test('lists events with local date, status, tiers and tickets', async () => {
   expect(cells.getByText('Comedy')).toBeInTheDocument()
   expect(cells.getByText('Mon, 20 Dec 2027 · 8:00 PM IST')).toBeInTheDocument()
   expect(cells.getByText('Published')).toBeInTheDocument()
-  expect(row).toHaveTextContent('12,500 / 1,00,000')
+  expect(row).toHaveTextContent('1,240 / 12,500')
+  expect(row).toHaveTextContent('₹18,55,762')
+  expect(cells.getByRole('link', { name: 'Dashboard for Stand-up Night' })).toHaveAttribute(
+    'href',
+    '/organiser/events/ev1/dashboard',
+  )
+  const upcoming = await screen.findByRole('region', { name: 'Upcoming events' })
+  expect(upcoming).toHaveTextContent('Net revenue₹18,55,762')
   expect(screen.getByRole('link', { name: 'Create event' })).toHaveAttribute(
     'href',
     '/organiser/events/new',

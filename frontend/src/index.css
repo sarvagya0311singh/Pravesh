@@ -38,6 +38,7 @@
   --pv-gold-text: #e6c27a; /* gold as text or outline on dark */
   --pv-bulb: #f6d58a; /* marquee bulbs, poster title, prices */
   --pv-on-gold: #1a1408; /* text on gold fills */
+  --pv-chart: #bf9645; /* Chart Gold: the dashboard's one data series (validated on Card) */
   /* Signals (functional only) */
   --pv-red: #f28b82; /* errors, sold out, already used */
   --pv-green: #6fbf73; /* valid, success */
@@ -110,6 +111,7 @@
 
   /* Pravesh-specific colours */
   --color-gold: var(--pv-gold);
+  --color-chart: var(--pv-chart);
   --color-bulb: var(--pv-bulb);
   --color-success: var(--pv-green);
   --color-danger: var(--pv-red);
