@@ -121,3 +121,31 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - Tests use a separate database `<db>_test` (created and migrated automatically) and Redis database 15, so wiping data between tests never touches development data.
   - The Makefile reads only `FRONTEND_PORT` and `API_PORT` from `.env`, so variables set in the shell are never overridden by `.env`.
   - The client IP used for rate limits is the direct peer address. Behind the production proxy, uvicorn must run with `--proxy-headers --forwarded-allow-ips=<proxy>` (Milestone 10, deployment).
+
+**D-026: Events and ticket tiers model** · 2026-12-16 · Accepted
+- Decision:
+  - `events`: id, organiser_id (FK users), slug (unique; from the title plus a short random suffix; never changes after publishing), title (3–120 chars), description (plain text with line breaks, up to 5,000 chars), category (fixed list: concert, comedy, theatre, workshop, sports, festival, conference, other), venue_name, venue_address, city, timezone (IANA name, default `Asia/Kolkata`), starts_at, ends_at (timestamptz in UTC; ends_at after starts_at), capacity (1–100,000), cover_image_key (nullable), status (draft | published | cancelled, CHECK constraint like users.role), published_at, cancelled_at, created_at, updated_at.
+  - `ticket_tiers`: id, event_id (FK, cascade), name (1–60), description (optional, up to 300), price_paise (minimum 100, i.e. ₹1; free events are a later stretch goal), quantity (≥ 1), sale_starts_at and sale_ends_at (optional; the sale must end no later than the event starts), sort_order, created_at, updated_at. The sum of tier quantities must not exceed the event's capacity.
+  - Inventory counters for holds and sales are not added now; Milestone 5 adds them with the hold design (D-014).
+  - Organisers enter local date and time in the event's time zone; the API stores UTC and returns both UTC and the time zone so the UI can show local time.
+  - Prices include all taxes and fees for now (no GST breakdown).
+
+**D-027: Promo codes** · 2026-12-16 · Accepted
+- Decision: `promo_codes`: id, event_id (FK, cascade), code (3–20 chars, letters/digits/hyphen, stored upper-case, unique per event), kind (percent | flat), value (percent 1–100, or flat amount in paise ≥ 100), max_uses (optional), valid_from / valid_until (optional), is_active, created_at, updated_at. Event-wide only. Usage counting and applying discounts happen at checkout in Milestone 5. A discount can never make a ticket cost less than ₹1.
+
+**D-028: Publishing and editing rules** · 2026-12-16 · Accepted
+- Decision: an event can be published only if it has a title, venue, city, a start time in the future, and at least one tier; a cover image is recommended but optional. Published events can still be edited (text, cover, venue, adding tiers); stricter rules for changing prices or quantities after sales arrive in Milestone 5. Cancelling sets status `cancelled` (the refund flow comes in Milestone 9). Drafts can be deleted; published or cancelled events cannot. Organisers see and edit only their own events (others get 404, not 403, so event IDs can't be probed); admins can see all.
+
+**D-028b: Cover images** · 2026-12-16 · Accepted
+- Decision: upload JPEG, PNG or WebP up to 5 MB; validate the real file type (not just the extension); strip metadata (EXIF/GPS) and convert to WebP at max 1600px wide with Pillow; generate the file name ourselves (never trust the uploaded name). A small storage interface with a local-disk implementation for development (files under a git-ignored `media/` folder, served at `/media/...`); a cloud implementation (e.g. S3-compatible) is added at deployment.
+
+**D-029: Milestone 3 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision:
+  - A draft needs a title, category, start and end times and capacity. Venue, address, city and description may stay empty until publishing (D-028 checks venue and city then).
+  - Admins can read every event (`GET /api/organiser/events?all=true` lists all) but change only their own (403 on someone else's, since they already know it exists).
+  - Changing an event's time zone keeps the wall-clock times (8:00 PM stays 8:00 PM in the new zone) for the event and for tier sale windows. Tier sale windows and promo validity are also entered in the event's local time.
+  - A published event's start time can only move to another future time. A published event can't lose its last tier. Only published events can be cancelled (drafts are deleted instead). Cancelled events are read-only.
+  - Sanity caps: a tier costs at most ₹10,00,000 and holds at most 1,00,000 tickets.
+  - Promo codes: `PATCH` updates (including `is_active`), `POST …/deactivate` deactivates. The editor UI creates codes and switches them on or off; editing values and validity windows is API-only for now.
+  - Services raise domain errors (`app/core/errors.py`); one handler turns them into 404/403/409/422. Field-level rule errors use FastAPI's validation shape, so the UI shows them next to the field.
+  - Covers: images over 50 megapixels are refused (decompression-bomb guard); WebP quality 82; the old file is deleted when a cover is replaced or removed. The `events.organiser_id` FK uses `ON DELETE RESTRICT`.

@@ -82,6 +82,10 @@ make create-admin EMAIL=you@example.com ADMIN_NAME="Your Name"
 
 If the email already has an account, it is promoted to admin. Otherwise a new admin account is created.
 
+**Create and publish an event.** On your account page, choose "Become an organiser", then "Open the organiser dashboard" (or go to http://localhost:5180/organiser). The steps are: "Create event" → fill in the details → add ticket tiers (prices in rupees) → optionally upload a cover and add promo codes → "Publish event".
+
+**Uploaded cover images in development** are stored in `media/` at the repo root (git-ignored, one folder per event under `media/covers/`) and served at `http://localhost:5180/media/...`. Treat it like the database: if you reset the database, delete `media/` too (deleting only `media/` leaves events pointing at missing images). Each machine has its own `media/` folder, like its own database.
+
 ### 6. Set up Google sign-in (optional)
 
 Without these settings the "Continue with Google" button is simply hidden.

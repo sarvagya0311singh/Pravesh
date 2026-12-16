@@ -26,3 +26,6 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+
+# Uploaded files in development (D-028b)
+media/

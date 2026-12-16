@@ -3,10 +3,12 @@
 Other modules use only the public dependencies exported here; they never import this
 module's models or query its tables directly (D-003).
 
-    from app.modules.identity import CurrentUser, require_role
+    from app.modules.identity import CurrentUser, Role, User, require_role
+
+`User` is exported for type annotations only (read its attributes; don't query its table).
 """
 
 from app.modules.identity.dependencies import CurrentUser, current_user, require_role
-from app.modules.identity.models import Role
+from app.modules.identity.models import Role, User
 
-__all__ = ["CurrentUser", "Role", "current_user", "require_role"]
+__all__ = ["CurrentUser", "Role", "User", "current_user", "require_role"]

@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 2** (accounts, sessions, roles, Google sign-in). Last updated 2026-12-16.
+Status: **Milestone 3** (accounts and roles; organiser events, ticket tiers, promo codes, cover images). Last updated 2026-12-16.
 
 ## Tech stack
 
@@ -68,6 +68,24 @@ Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/lo
 - **Admins:** only via `make create-admin EMAIL=...` (creates, or promotes an existing user).
 - **Frontend:** `useAuth()` reads `GET /api/auth/me` through TanStack Query (null when 401); `RequireAuth` and `RequireRole` route wrappers redirect to `/login` (remembering where to return) or show a "this page is for organisers" message. Pages: `/`, `/login`, `/register`, `/account`, `/organiser` (placeholder), `/health`.
 
+## Events module (Milestone 3)
+
+Everything lives in `backend/app/modules/events/` (`models`, `schemas`, `service`, `router`, `images`, `timeutil`). It uses only identity's public dependencies (`require_role(ORGANISER, ADMIN)`, the `User` type) and never queries identity's tables.
+
+Tables (D-026, D-027; money in paise, times in UTC):
+- `events`: organiser_id (FK users, RESTRICT), slug (unique), title, description, category (varchar + CHECK), venue_name, venue_address, city, timezone, starts_at, ends_at (CHECK ends > starts), capacity (CHECK 1–100,000), cover_image_key, status (draft/published/cancelled + CHECK), published_at, cancelled_at, timestamps. Indexes on organiser_id, status, starts_at.
+- `ticket_tiers`: event_id (FK, cascade, indexed), name, description, price_paise (CHECK ≥ 100), quantity (CHECK ≥ 1), sale_starts_at / sale_ends_at (CHECK order), sort_order, timestamps.
+- `promo_codes`: event_id (FK, cascade), code (CHECK `^[A-Z0-9-]{3,20}$`), kind + value (CHECK percent 1–100 or flat ≥ 100 paise), max_uses, valid_from / valid_until, is_active, timestamps; unique (event_id, code).
+
+Organiser API, all under `/api/organiser/events` and returning the full event after every change: list (`?all=true` for admins), create draft, get, `PATCH`, delete draft, `/publish`, `/cancel`, `/cover` (`POST` multipart, `DELETE`), `/tiers` (`POST`, `PATCH /{id}`, `DELETE /{id}`, `PUT /order`), `/promo-codes` (`POST`, `PATCH /{id}`, `POST /{id}/deactivate`).
+
+- **Ownership (D-028):** `service.get_event` returns 404 for anyone else's event (organisers can't probe IDs); admins read everything and get 403 on writes to others' events. Writes lock the event row (`SELECT … FOR UPDATE`), so two tier edits at once can't push the total past capacity.
+- **Times (D-026):** requests carry `*_local` wall-clock times in the event's time zone; `timeutil.to_utc` stores UTC. Responses return the UTC instant, the local time and the zone.
+- **Rules:** the sum of tier quantities ≤ capacity, a tier's sale window ends by the event start, and the publish checklist (venue, city, future start, ≥ 1 tier). The slug follows the title while it's a draft and is fixed once published.
+- **Cover images (D-028b):** `images.process_cover` lets Pillow detect the real format (JPEG/PNG/WebP only), refuses decompression bombs, applies EXIF rotation, re-encodes to WebP (max 1600px wide) from pixels only (no metadata), and the key is `covers/<event id>/<random>.webp`. Files are saved via the `Storage` interface (`app/core/storage.py`): `LocalStorage` writes under `media/` and the API serves `/media` (proxied by Vite in development). A cloud storage class comes at deployment.
+- **Errors:** services raise `NotFoundError` / `ForbiddenError` / `ConflictError` / `RuleError` / `FieldError` (`app/core/errors.py`), mapped to 404/403/409/422 in one place.
+- **Frontend:** `/organiser` (dense events table), `/organiser/events/new`, `/organiser/events/:id` (details form, cover upload, tiers with a live capacity check and reordering, promo codes, a publish checklist, and Publish / Cancel / Delete with confirmation), all behind `RequireRole(organiser, admin)`. Prices are typed in rupees and sent as paise (`lib/money.ts`).
+
 ## Key flows
 
 - **Checkout (D-014, D-016):**
@@ -91,9 +109,10 @@ Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/lo
 backend/            uv project (Python 3.14)
   app/main.py       FastAPI app factory, CORS, lifespan (closes DB pool and Redis)
   app/core/         config.py (pydantic-settings, reads repo-root .env), db.py (async engine, Base with naming convention),
-                    redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware)
+                    redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware),
+                    errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
-  app/modules/      identity (Milestone 2); events, booking, tickets, notify (empty packages for now)
+  app/modules/      identity (Milestone 2), events (Milestone 3); booking, tickets, notify (empty for now)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup cron)
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
@@ -102,10 +121,11 @@ frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, Tan
   src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
   vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), Vitest config
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
+media/              uploaded files in development (git-ignored; LocalStorage, served at /media)
 ```
 
 Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRONTEND_PORT`), Postgres 5432, Redis 6379 (all bound to localhost).
 
 ## To be designed next
 
-Events and ticket tiers schema (Milestone 3), detailed checkout and hold design.
+Public event pages (Milestone 4); inventory counters, holds and checkout (Milestone 5, D-014).

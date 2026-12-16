@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_url: str = "http://localhost:5180/api/auth/google/callback"
 
+    # Uploaded files (D-028b). "local" keeps them on disk under media_root, served at
+    # /media; a cloud backend (S3-compatible) is added at deployment.
+    storage_backend: str = "local"
+    media_root: Path = REPO_ROOT / "media"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

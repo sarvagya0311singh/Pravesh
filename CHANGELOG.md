@@ -5,6 +5,47 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (2)
+
+Milestone 3: events and ticket tiers, organiser side (two commits: backend, then web).
+- **Decisions:** recorded D-026 to D-028b from the planning chat (events and tiers model, promo codes, publishing and editing rules, cover images), plus D-029 for the builder's choices: what a draft needs, admins read-only on others' events, time-zone changes keep wall-clock times, rules for published and cancelled events, price caps, promo endpoints, domain errors, and cover limits.
+- **Backend (`app/modules/events/`):**
+  - Models and one hand-reviewed migration for `events`, `ticket_tiers` and `promo_codes`: uuidv7 keys, CHECK constraints for enums, money, capacity and time order; indexes on organiser_id, status, starts_at and event_id; unique (event_id, code).
+  - Service layer with ownership. Others' events are 404; admins read all and get 403 on writes. Writes lock the event row.
+  - Validation:
+    - Events: end after start; capacity 1 to 1,00,000.
+    - Tiers: price at least ₹1, quantities within capacity, sale window ending by the event start.
+    - Promo codes: percent 1 to 100 or flat at least ₹1; codes upper-cased and unique per event.
+  - Publish checklist and slug rules (the slug follows the title while it's a draft, fixed once published). Cancel and delete rules. Tier reordering.
+  - Local-time input converted to UTC (`timeutil.py`). Responses return the UTC time, the local time and the time zone.
+  - Cover upload (`images.py`): Pillow detects the real type, refuses decompression bombs, applies EXIF rotation, then re-encodes to WebP (max 1600px wide) with no metadata, under a server-made name.
+  - New `app/core/storage.py`: the `Storage` interface and `LocalStorage` (writing under `media/`), with `/media` served by the API in development. New `app/core/errors.py`: domain errors mapped to HTTP responses.
+  - `identity` change: it now exports the `User` type (for annotations only).
+  - New dependencies: `pillow`, `python-multipart`, `tzdata`.
+  - Tests: 31 new (63 in total). They cover:
+    - ownership (another organiser 404 on read and write, a buyer 403, an admin reads and lists all, admin writes 403);
+    - list counts;
+    - end after start, field limits, sale window vs event start (and moving the start), tier quantities vs capacity (exactly full is OK, one more is not; capacity can't drop below the tiers), price ≥ ₹1;
+    - promo value ranges, code upper-casing and uniqueness per event, promo update and deactivate;
+    - publish without tiers, and with a past start and no venue; publish success with the slug fixed;
+    - delete of a published event refused, draft deleted; cancel rules; the last tier of a published event; reordering;
+    - 8:00 PM Asia/Kolkata stored as 14:30 UTC, and a time-zone change keeping the wall-clock time;
+    - a real JPEG with GPS EXIF stored as a 1600px WebP with no metadata, served at /media; a PHP file renamed .jpg and a GIF rejected; over 5 MB → 413; replacing or removing a cover deletes the old file.
+  - Mutation check: I broke ownership, the capacity check, both publish rules and the image-type check one at a time, and a test failed each time.
+  - Tests write covers to a temporary folder (`MEDIA_ROOT`), never the real `media/`.
+- **Web (`frontend/`):**
+  - `/organiser`: a dense events table (date in the event's local time with the zone named, status chip, tiers, tickets/capacity) and "Create event".
+  - `/organiser/events/new`: the details form.
+  - `/organiser/events/:id`: the details form, cover upload with preview and client-side type/size checks, tiers (add/edit/delete/reorder, a live capacity check that disables "Add tier", prices typed in rupees and sent as paise with a ₹ preview), promo codes (add, activate/deactivate), a "Before you publish" checklist, and Publish / Cancel / Delete with confirmation dialogs. Cancelled events are read-only.
+  - Buyers on organiser pages see a "Become an organiser" button that links to the form on `/account`.
+  - New `lib/money.ts` (integer-only rupees↔paise, Indian grouping) and `lib/datetime.ts` (local time with the zone, e.g. "Mon, 20 Dec 2027 · 8:00 PM IST", built from `formatToParts`).
+  - `apiFetch` now also sends `FormData`.
+  - Button: `destructive` is now the DESIGN.md red outline; `icon` is 44px. Dashboard form controls (`components/form/Field.tsx`) are 40px with a 10px radius.
+  - Vite proxies `/media`.
+  - Tests: 28 new (41 in total). They cover rupees→paise (including 19.99 → 1999 exactly), ₹ formatting, the capacity check, the tier form (live capacity error disables submit, price sent as paise, below-₹1 and non-number prices refused), the events list, date formatting, and the organiser route (buyer prompt, logged-out redirect, organiser view).
+- **Verified:** `make lint` and `make test` pass. A real browser run on the dev servers at 1440×900 created an event, added two tiers (the capacity error appeared at 150 of 100 left), uploaded a cover, added a promo code and published. Screenshots were reviewed, and the test accounts, events and cover files were deleted afterwards.
+- Files: `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`, `README.md`, `.env.example`, `.gitignore`, `backend/**` (events module, core storage/errors, migration, tests, pyproject, uv.lock, identity `__init__`), `frontend/**`.
+
 ## 2026-12-16 · Account B · main
 
 Milestone 2: auth and roles (two commits: backend, then web).

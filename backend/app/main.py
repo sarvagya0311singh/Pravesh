@@ -5,12 +5,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api import health
 from app.core.config import get_settings
 from app.core.db import engine
+from app.core.errors import install_error_handlers
 from app.core.origin_check import OriginCheckMiddleware
 from app.core.redis import redis_client
+from app.core.storage import MEDIA_URL_PREFIX
+from app.modules.events.router import router as events_router
 from app.modules.identity.router import auth_router, me_router
 
 
@@ -37,6 +41,13 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth_router)
     app.include_router(me_router)
+    app.include_router(events_router)
+    install_error_handlers(app)
+
+    if settings.storage_backend == "local":
+        # Development only: uploaded covers served from the git-ignored media/ folder.
+        settings.media_root.mkdir(parents=True, exist_ok=True)
+        app.mount(MEDIA_URL_PREFIX, StaticFiles(directory=settings.media_root), name="media")
     return app
 
 

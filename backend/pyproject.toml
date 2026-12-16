@@ -11,11 +11,14 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.168.1",
     "httpx>=0.29.0",
+    "pillow>=13.0.0",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",
     # arq requires redis < 6, so 5.x is the newest usable line
+    "python-multipart>=0.0.34",
     "redis>=5.3.1",
     "sqlalchemy[asyncio]>=2.1.10",
+    "tzdata>=2026.6",
     "uvicorn[standard]>=0.57.0",
 ]
 

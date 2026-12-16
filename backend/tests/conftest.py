@@ -9,6 +9,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -27,9 +28,13 @@ TEST_REDIS_URL = _base.redis_url.rsplit("/", 1)[0] + "/15"
 # Must happen before app.core.db / app.core.redis are imported (they connect on import).
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["REDIS_URL"] = TEST_REDIS_URL
+# Uploaded covers go to a throwaway folder, never the real media/.
+os.environ["MEDIA_ROOT"] = tempfile.mkdtemp(prefix="pravesh-media-")
+os.environ["STORAGE_BACKEND"] = "local"
 get_settings.cache_clear()
 
 ORIGIN = get_settings().cors_origin_list[0]
+TABLES = ("users", "oauth_accounts", "sessions", "events", "ticket_tiers", "promo_codes")
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
@@ -68,6 +73,6 @@ async def clean_state() -> AsyncIterator[None]:
     from app.core.redis import redis_client
 
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE users, oauth_accounts, sessions CASCADE"))
+        await conn.execute(text(f"TRUNCATE {', '.join(TABLES)} CASCADE"))
     await redis_client.flushdb()
     yield
