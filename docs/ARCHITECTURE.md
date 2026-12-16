@@ -47,7 +47,7 @@ One FastAPI app split into modules. Modules call each other only through public 
 |---|---|
 | `identity` | Users, sessions, roles, Google sign-in, staff invites |
 | `events` | Events, ticket tiers, promo codes, publishing |
-| `booking` | Holds, orders, payments, Razorpay webhooks, refunds (kept together so seat reservation and order creation share one transaction) |
+| `booking` | Holds (= pending orders), orders, promo usage; later payments, Razorpay webhooks, refunds (kept together so seat reservation and order creation share one transaction) |
 | `tickets` | Ticket issuing, signed QR codes, check-in |
 | `notify` | Emails (sent from the worker) |
 
@@ -74,8 +74,8 @@ Everything lives in `backend/app/modules/events/` (`models`, `schemas`, `service
 
 Tables (D-026, D-027; money in paise, times in UTC):
 - `events`: organiser_id (FK users, RESTRICT), slug (unique), title, description, category (varchar + CHECK), venue_name, venue_address, city, timezone, starts_at, ends_at (CHECK ends > starts), capacity (CHECK 1–100,000), cover_image_key, status (draft/published/cancelled + CHECK), published_at, cancelled_at, timestamps. Indexes on organiser_id, status, starts_at.
-- `ticket_tiers`: event_id (FK, cascade, indexed), name, description, price_paise (CHECK ≥ 100), quantity (CHECK ≥ 1), sale_starts_at / sale_ends_at (CHECK order), sort_order, timestamps.
-- `promo_codes`: event_id (FK, cascade), code (CHECK `^[A-Z0-9-]{3,20}$`), kind + value (CHECK percent 1–100 or flat ≥ 100 paise), max_uses, valid_from / valid_until, is_active, timestamps; unique (event_id, code).
+- `ticket_tiers`: event_id (FK, cascade, indexed), name, description, price_paise (CHECK ≥ 100), quantity (CHECK ≥ 1), sale_starts_at / sale_ends_at (CHECK order), sort_order, **reserved_count** and **sold_count** (D-035; CHECK 0 ≤ sold ≤ reserved ≤ quantity), timestamps.
+- `promo_codes`: event_id (FK, cascade), code (CHECK `^[A-Z0-9-]{3,20}$`), kind + value (CHECK percent 1–100 or flat ≥ 100 paise), max_uses, valid_from / valid_until, is_active, **used_count** (D-037; CHECK 0 ≤ used ≤ max_uses), timestamps; unique (event_id, code).
 
 Organiser API, all under `/api/organiser/events` and returning the full event after every change: list (`?all=true` for admins), create draft, get, `PATCH`, delete draft, `/publish`, `/cancel`, `/cover` (`POST` multipart, `DELETE`), `/tiers` (`POST`, `PATCH /{id}`, `DELETE /{id}`, `PUT /order`), `/promo-codes` (`POST`, `PATCH /{id}`, `POST /{id}/deactivate`).
 
@@ -83,6 +83,14 @@ Organiser API, all under `/api/organiser/events` and returning the full event af
 - **Times (D-026):** requests carry `*_local` wall-clock times in the event's time zone; `timeutil.to_utc` stores UTC. Responses return the UTC instant, the local time and the zone.
 - **Rules:** the sum of tier quantities ≤ capacity, a tier's sale window ends by the event start, and the publish checklist (venue, city, future start, ≥ 1 tier). The slug follows the title while it's a draft and is fixed once published.
 - **Cover images (D-028b):** `images.process_cover` lets Pillow detect the real format (JPEG/PNG/WebP only), refuses decompression bombs, applies EXIF rotation, re-encodes to WebP (max 1600px wide) from pixels only (no metadata), and the key is `covers/<event id>/<random>.webp`. Files are saved via the `Storage` interface (`app/core/storage.py`): `LocalStorage` writes under `media/` and the API serves `/media` (proxied by Vite in development). A cloud storage class comes at deployment.
+- **Inventory guardrails (D-038):** a tier's quantity can't go below its `reserved_count` (422 on `quantity`), a tier with reserved seats can't be deleted (409), and a promo's `max_uses` can't go below its `used_count`. Cancelling an event releases its pending holds in the same transaction (through the cancel hook below). The organiser API shows `reserved_count`, `sold_count` and `used_count`.
+- **Public inventory functions (for booking):** `events/inventory.py` is the only way another module touches tiers and promo codes. Everything runs in the caller's transaction:
+  - `checkout_event`: the event and its tiers as checkout sees them.
+  - `lock_for_booking`: share-locks the event row.
+  - `reserve_seats` and `reserve_promo_use`: each is one conditional `UPDATE … RETURNING` and returns nothing when there isn't enough.
+  - `release_seats` and `release_promo_uses`: always applied in id order.
+  - `remaining_seats`, `find_promo` and `event_briefs`.
+  - `events/hooks.py` holds the cancel hook: booking registers `release_event_holds`, and `cancel_event` runs it before committing. That way events never imports booking.
 - **Errors:** services raise `NotFoundError` / `ForbiddenError` / `ConflictError` / `RuleError` / `FieldError` (`app/core/errors.py`), mapped to 404/403/409/422 in one place.
 - **Frontend:** `/organiser` (dense events table), `/organiser/events/new`, `/organiser/events/:id` (details form, cover upload, tiers with a live capacity check and reordering, promo codes, a publish checklist, and Publish / Cancel / Delete with confirmation), all behind `RequireRole(organiser, admin)`. Prices are typed in rupees and sent as paise (`lib/money.ts`).
 
@@ -92,8 +100,8 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
 - `GET /api/events`: published events that haven't ended, soonest first. Filters: `city` (ignores case), `category`, `from`/`to` (the event's own local date), and `q` (title or venue, literal text). Keyset pagination on (starts_at, id), 20 per page, with `next_cursor`. Each card carries `price_from_paise` (the lowest price on sale now) and `sale_opens_at`.
 - `GET /api/events/filters`: cities and categories with upcoming events (the filter chips).
 - `GET /api/events/{slug}`: a published or cancelled event with its tiers in order. A draft is shown only to its owner or an admin (`is_preview`); anyone else gets 404.
-- Each tier has a computed `sale_state`: `on_sale`, `not_started` or `ended`. A sale with no end closes when the event starts; nothing is on sale for a cancelled event. Inventory adds `remaining` (and sold out) in Milestone 5; the frontend already treats unknown states as unavailable.
-- Public responses never include promo codes, organiser details, quantities, capacity or the event id. A test checks this.
+- Each tier has a computed `sale_state`: `on_sale`, `not_started`, `ended` or `sold_out` (all seats held or sold). A sale with no end closes when the event starts; nothing is on sale for a cancelled event. Tiers also carry `remaining` (quantity − reserved_count) and `low_stock` (10 or fewer, or 10% or less, left: "Only N left"). `price_from_paise` skips sold-out tiers. The frontend treats unknown states as unavailable.
+- Public responses never include promo codes, organiser details, tier quantities, capacity or the event id (`remaining` is shown by design, D-035). A test checks this.
 
 **Demo data (D-032, D-033):** `make seed` runs `app/seed.py`, which creates or refreshes the demo organiser (`demo-organiser@example.com`, with a new password printed on each run) and seven `demo-…` events: five published, one draft and one cancelled. It refuses to run with `APP_ENV=production`.
 
@@ -104,25 +112,62 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
   - The marquee hero: bulbs that twinkle and stop for reduced motion, spotlights or a darkened cover, the curtain, back and share buttons.
   - The date stub, title and time, the venue linked to Google Maps, and the description.
   - Ticket stubs, plus the checkout bar on mobile or a sticky side panel at ≥1024px.
-  - Selection is client-side (`lib/selection.ts`, at most 4 tickets). "Book N tickets" goes to `/login` (returning with the selection in `?t=<tier>:<n>`) or to `/checkout`.
+  - Selection is client-side (`lib/selection.ts`, at most 4 tickets, never more than `remaining`). "Book N tickets" goes to `/login` (returning with the selection in `?t=<tier>:<n>`) or to `/checkout`. Stubs show "Sold out" and "Only N left"; the CTA carries the 10-minute hold note.
   - Cancelled events, ended events and draft previews each show their own banner.
-- `/checkout`: a placeholder (login required) showing the selection and total. Real checkout is Milestone 5.
+- `/checkout` (login required, Milestone 5). It has two views:
+  - **Selection** (`?event=&t=`): the server quote, a promo field (it calls the quote endpoint), and "Reserve tickets", which sends a stored Idempotency-Key (`lib/checkout.ts`; kept per selection in sessionStorage until a hold succeeds). Sold-out and limit errors appear next to the right tier.
+  - **Hold** (`?order=<id>`): a countdown worked out by the server's clock (`server_now` gives the device offset). It shows mm:ss and turns orange in the last 2 minutes. Below it: the locked totals, "Pay ₹X" (payment comes in Milestone 6) and "Cancel and release seats". At 00:00 the page asks the server again until the order says expired, then offers "Try again".
+- `/account` lists "Your orders" (newest first).
 - A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
+
+## Booking module (Milestone 5)
+
+Everything lives in `backend/app/modules/booking/` (`models`, `schemas`, `service`, `router`, `jobs`). It reads events only through `app.modules.events.inventory` and users only through `CurrentUser`.
+
+Tables (D-036):
+- `orders`: user_id (FK users, RESTRICT), event_id (FK events, RESTRICT), status (`pending_payment`/`paid`/`expired`/`cancelled`/`refunded`, varchar + CHECK), hold_expires_at, subtotal/discount/total_paise (CHECK total = subtotal − discount), promo_code_id (FK, SET NULL), promo_code (a copy for display), currency, idempotency_key, request_hash, razorpay_order_id, paid_at, cancelled_at, and timestamps. Indexes and keys:
+  - a **partial unique index on (user_id, event_id) WHERE status = 'pending_payment'**, which gives one active hold per buyer per event;
+  - **unique (user_id, idempotency_key)**;
+  - a partial index on hold_expires_at for pending orders.
+- `order_items`: order_id (FK, cascade), tier_id (FK, SET NULL), quantity (CHECK 1–4), and copies of unit_price_paise and tier_name taken at hold time.
+
+Endpoints (login required; the Origin check covers the POSTs):
+- `POST /api/checkout/quote`: the price with or without a promo code; nothing is reserved.
+- `POST /api/checkout/holds`: needs an `Idempotency-Key` header. Answers 201 for a new hold. The same key with the same body answers 200 with the same order; the same key with a different body answers 409.
+- `GET /api/orders/{id}`: the buyer's own orders only (others get 404). An expired hold is released when read.
+- `POST /api/orders/{id}/cancel`: releases the seats; safe to repeat.
+- `GET /api/me/orders`: newest first.
+
+Errors: sold out is 409 with `detail[].loc = ["body","items",<tier id>]` ("Only 1 left for General." or "General is sold out."). Limits and promo problems are 422 on `items` or `promo_code`. A second hold is 409 with `order_id`.
+
+Settings: `HOLD_MINUTES` (default 10).
 
 ## Key flows
 
-- **Checkout (D-014, D-016):**
-  1. The frontend sends checkout with an **idempotency key**, so a double click or retry never creates two orders.
-  2. The server calculates the price itself (tier price, quantity, promo code); prices sent by the frontend are ignored.
-  3. One short Postgres transaction: lock the ticket tier row, check availability (sold + active, unexpired holds), check the limits (max 4 tickets per order, one active hold per buyer per event), then insert the hold (with `expires_at`, about 10 minutes) and the order (`pending_payment`). No network calls inside this transaction.
-  4. **After** the transaction commits, create the Razorpay order and return it to the frontend.
-  5. The buyer pays in Razorpay Checkout. The frontend then **polls the order status**; it never marks the order paid itself.
+- **Hold (D-014, D-016, D-035, D-036; `booking/service.create_hold`):**
+  1. A repeat idempotency key returns its order (or 409 if the body differs). Then the request is checked: the event is published and hasn't started, each tier belongs to it and is on sale, at most 4 tickets, each tier once.
+  2. Expired holds for this event are released in their own short committed transaction (`FOR UPDATE SKIP LOCKED`), so a late cron never makes seats look sold out.
+  3. **One transaction**, with no network calls:
+     - share-lock the event row;
+     - insert the order (the database's unique indexes reject a second hold or a reused key);
+     - for each tier in id order, `UPDATE ticket_tiers SET reserved_count = reserved_count + q WHERE id = … AND reserved_count + q <= quantity RETURNING name, price`. No row back means sold out, and everything rolls back;
+     - take a promo use with the same kind of conditional update;
+     - price the order from the values those updates returned;
+     - commit.
+
+     A row update waits for any other transaction updating that row and then re-checks the condition, so two buyers can never both take the last seat. The CHECK `reserved_count <= quantity` is a second guard.
+  4. Pricing (D-037): subtotal = Σ quantity × price. A percent discount rounds down to whole paise. The total never goes below ₹1 per ticket. Prices sent by the frontend are ignored.
+  5. Milestone 6: **after** the commit, create the Razorpay order. The buyer pays in Razorpay Checkout and the frontend **polls the order status**; it never marks an order paid itself.
 - **Payment confirmation (D-005):** Razorpay webhook, then verify the signature, then confirm the order exactly once (idempotent: the same event twice changes nothing), convert the hold, then queue ticket creation and the email.
 - **Late payments (D-015):** if the payment arrives after the hold expired, honour it when seats are still free; otherwise refund automatically and email the buyer.
-- **Hold expiry:** expired holds stop counting automatically (every availability query checks `expires_at`). The worker marks them `expired` later as cleanup.
-- **States:**
-  - Order: `pending_payment`, `paid`, `expired`, `cancelled`, `refunded`.
-  - Hold: `active`, `converted`, `expired`, `released`.
+- **Releasing seats (D-035):** the counters change only through conditional updates, so an expired hold keeps its seats until it is released. Releases happen in four places:
+  - the ARQ cron `release_expired_holds`, every 30 seconds;
+  - inline before reserving (for that event);
+  - when an order is read or listed;
+  - on cancel, and when an event is cancelled.
+
+  Every path locks pending orders `FOR UPDATE`, re-checks `status = 'pending_payment'`, adds up the seats per tier, applies the decrements in tier id order (and then the promo uses), and marks the orders `expired` or `cancelled`. A hold is therefore released exactly once, even when the cron and a checkout race.
+- **States:** a pending order is the hold (D-036). Order: `pending_payment` (held), `paid`, `expired`, `cancelled`, `refunded`.
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
 - **Check-in:** scan the QR, verify the signature, then a single locked update marks the ticket as used, so a duplicate scan is rejected.
 
@@ -135,9 +180,9 @@ backend/            uv project (Python 3.14)
                     redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware),
                     errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
-  app/modules/      identity (Milestone 2), events (Milestone 3); booking, tickets, notify (empty for now)
+  app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5); tickets, notify (empty for now)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
-  app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup cron)
+  app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup, hold release every 30s)
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
                     database and Redis DB 15 (conftest.py creates and migrates it)
@@ -152,4 +197,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Inventory counters, holds, promo application and checkout (Milestone 5, D-014, D-016).
+Razorpay payment, the webhook (signature, exactly-once confirmation, moving seats from reserved to sold) and late payments (Milestone 6, D-005, D-015).

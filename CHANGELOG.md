@@ -5,6 +5,50 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (4)
+
+Milestone 5: checkout and inventory holds, the no-overselling guarantee (two commits: backend, then web).
+- **Decisions:** recorded D-034 (D-033 approved) and D-035 to D-038 (inventory counters, orders as holds, pricing and promo usage, organiser guardrails) from the planning chat, plus D-039 for the builder's choices (for review).
+- **Backend:**
+  - New `booking` module: `models` (orders, order_items), `schemas`, `service`, `router`, `jobs`.
+    - A pending order is the hold. Holds are idempotent per (user, `Idempotency-Key`) with a request hash.
+    - One active hold per buyer per event, enforced by a partial unique index.
+    - Prices are worked out by the server and copied onto the order. Percent discounts round down; the floor is ₹1 per ticket.
+    - Endpoints: `POST /api/checkout/quote`, `POST /api/checkout/holds`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`, `GET /api/me/orders`.
+  - Events:
+    - `reserved_count`/`sold_count` on tiers and `used_count` on promo codes, with CHECKs (the database refuses `reserved_count > quantity`).
+    - `inventory.py`: conditional-update functions that booking uses inside its transaction.
+    - `hooks.py`: cancelling an event releases its holds in the same transaction.
+    - Public tiers gain `remaining`, `low_stock` and the `sold_out` state, and `price_from` skips sold-out tiers.
+    - Guardrails: a tier's quantity can't go below what is reserved, a tier with reservations can't be deleted, and a promo's max uses can't go below its uses.
+  - Releasing holds: an ARQ cron every 30 seconds, inline before reserving, on reading orders, and on cancel. Each uses `FOR UPDATE` (`SKIP LOCKED` for batches) and a status re-check, so a hold is released exactly once.
+  - `errors.py`: `FieldsError` (several field messages, e.g. per tier) and `extra` response fields. Setting `HOLD_MINUTES` (default 10).
+  - Migration `724c7bd98e29`: the counters (existing rows backfilled with 0) and their CHECKs, plus the orders and order_items tables. It round-trips, and `alembic check` is clean.
+  - Tests: 29 new (110 in total), written before the code:
+    - 50 buyers racing for 10 seats: exactly 10 holds, 40 sold out, counter 10;
+    - mixed 1–4 quantities across two tiers;
+    - concurrent holds by one buyer;
+    - idempotency, including two requests with the same key at once;
+    - cron release, three releases at once (each counted once) and inline release;
+    - 12 buyers for a 3-use code: exactly 3 get it;
+    - promo rules, rounding and the ₹1 floor;
+    - sale windows, published only and the 4-ticket limit;
+    - guardrails, event cancel and the full HTTP flow.
+
+    The booking tests passed 8 runs in a row. Breaking on purpose the availability check, the rounding, the ₹1 floor or the cancel hook makes tests fail.
+- **Web:**
+  - `/checkout` is now real: the server quote, a promo field, and "Reserve tickets" with a stored Idempotency-Key that a retry reuses. Sold-out and limit messages appear next to the right tier, and an existing hold is linked.
+  - The hold view (`?order=`) has:
+    - a countdown worked out by the server's clock (mm:ss, orange in the last 2 minutes, announced to screen readers once a minute);
+    - the locked totals;
+    - "Pay ₹X" (it explains that payment is next);
+    - "Cancel and release seats";
+    - when time runs out, "Your hold expired, so your seats were released" with "Try again".
+  - Event page: "Sold out" and "Only N left" from the API, and the "We hold your seats for 10 minutes while you pay" note under the CTA. `/account`: "Your orders".
+  - Tests: 13 new (74 in total): countdown formatting and server clock, the urgent colour, expiry (it keeps asking until the server says expired), the promo discount from the quote, the sold-out message next to the tier, the idempotency key reused on retry, and the orders list.
+  - Checked in a browser on mobile and desktop, with the real API: bad promo, reserve, second hold blocked, cancel, a hold that really expired (the database showed `expired`), and the orders list. The throwaway buyer was deleted afterwards.
+- **Files:** `backend/app/modules/booking/*`, `backend/app/modules/events/{inventory,hooks,models,public,public_router,router,schemas,service}.py`, `backend/app/core/{config,errors}.py`, `backend/app/{main,worker}.py`, `backend/migrations/env.py`, `backend/migrations/versions/724c7bd98e29_*.py`, `backend/tests/{conftest,test_booking}.py`, `frontend/src/lib/{api,catalogue,checkout}.ts`, `frontend/src/hooks/useCountdown.ts`, `frontend/src/components/buyer/{Notice,OrdersList,TicketStub}.tsx`, `frontend/src/pages/buyer/{CheckoutPage,EventPage}.tsx`, `frontend/src/pages/AccountPage.tsx`, tests, `docs/*`, `README.md`, `.env.example`.
+
 ## 2026-12-16 · Account B · main (3)
 
 Milestone 4: public event pages (two commits: backend, then web).

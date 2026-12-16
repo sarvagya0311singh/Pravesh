@@ -133,6 +133,11 @@ class TicketTier(Base):
             "sale_starts_at IS NULL OR sale_ends_at IS NULL OR sale_starts_at < sale_ends_at",
             name="sale_window_order",
         ),
+        # Inventory (D-035): the database itself refuses to oversell.
+        CheckConstraint("reserved_count >= 0", name="reserved_non_negative"),
+        CheckConstraint("reserved_count <= quantity", name="reserved_within_quantity"),
+        CheckConstraint("sold_count >= 0", name="sold_non_negative"),
+        CheckConstraint("sold_count <= reserved_count", name="sold_within_reserved"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -146,6 +151,10 @@ class TicketTier(Base):
     sale_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sale_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Seats in active holds plus sold seats, and sold seats (D-035). Changed only through
+    # the conditional updates in events.inventory, never read-modify-write.
+    reserved_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    sold_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -166,6 +175,9 @@ class PromoCode(Base):
             "valid_from IS NULL OR valid_until IS NULL OR valid_from < valid_until",
             name="valid_window_order",
         ),
+        # Uses held by pending or paid orders (D-037).
+        CheckConstraint("used_count >= 0", name="used_non_negative"),
+        CheckConstraint("max_uses IS NULL OR used_count <= max_uses", name="used_within_max"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -181,6 +193,7 @@ class PromoCode(Base):
     valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    used_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 

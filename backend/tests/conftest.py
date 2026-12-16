@@ -35,7 +35,16 @@ os.environ["STORAGE_BACKEND"] = "local"
 get_settings.cache_clear()
 
 ORIGIN = get_settings().cors_origin_list[0]
-TABLES = ("users", "oauth_accounts", "sessions", "events", "ticket_tiers", "promo_codes")
+TABLES = (
+    "users",
+    "oauth_accounts",
+    "sessions",
+    "events",
+    "ticket_tiers",
+    "promo_codes",
+    "orders",
+    "order_items",
+)
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 

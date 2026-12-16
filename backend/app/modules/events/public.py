@@ -28,18 +28,39 @@ class SaleState(StrEnum):
     ON_SALE = "on_sale"
     NOT_STARTED = "not_started"
     ENDED = "ended"
+    SOLD_OUT = "sold_out"
 
 
 def sale_state(tier: TicketTier, event: Event, now: datetime) -> SaleState:
     """A tier is on sale from `sale_starts_at` (or straight away) until `sale_ends_at`, or
     until the event starts when no end is set. Both edges are exact: on sale at the start
-    instant, ended at the end instant. Nothing is on sale for a cancelled event."""
+    instant, ended at the end instant. Nothing is on sale for a cancelled event. A tier on
+    sale whose seats are all held or sold is sold out."""
     if event.status == EventStatus.CANCELLED:
         return SaleState.ENDED
     if tier.sale_starts_at is not None and now < tier.sale_starts_at:
         return SaleState.NOT_STARTED
     closes = tier.sale_ends_at or event.starts_at
-    return SaleState.ENDED if now >= closes else SaleState.ON_SALE
+    if now >= closes:
+        return SaleState.ENDED
+    if tier.quantity is not None and (tier.reserved_count or 0) >= tier.quantity:
+        return SaleState.SOLD_OUT  # every seat is held or sold (D-035)
+    return SaleState.ON_SALE
+
+
+LOW_STOCK_COUNT = 10
+LOW_STOCK_SHARE = 0.10
+
+
+def remaining(tier: TicketTier) -> int:
+    """Seats not held or sold (D-035)."""
+    return max(tier.quantity - (tier.reserved_count or 0), 0)
+
+
+def low_stock(tier: TicketTier) -> bool:
+    """ "Only N left": 10 or fewer, or 10% or less of the tier (D-035)."""
+    left = remaining(tier)
+    return left > 0 and (left <= LOW_STOCK_COUNT or left <= tier.quantity * LOW_STOCK_SHARE)
 
 
 def price_from(event: Event, now: datetime) -> int | None:

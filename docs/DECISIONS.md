@@ -206,3 +206,69 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - Search runs 300ms after typing stops.
     - Filters live in the URL, so a filtered list can be shared.
     - Loading placeholders are static, with no shimmer.
+
+**D-034: Review of D-033** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-033 (the Milestone 4 builder choices, including the `@example.com` demo login) is approved as written.
+
+**D-035: Inventory counters** · 2026-12-16 · Accepted (planning chat)
+- Decision: refines D-014 on the same principle: Postgres is the only source of truth, and each step happens in one transaction.
+  - `ticket_tiers` gains `reserved_count` (active holds plus sold) and `sold_count`, both ≥ 0, with CHECKs `reserved_count <= quantity` and `sold_count <= reserved_count`.
+  - **Reserving** is a single conditional statement per tier: `UPDATE ticket_tiers SET reserved_count = reserved_count + :q WHERE id = :id AND reserved_count + :q <= quantity RETURNING …`. Zero rows means there aren't enough seats. The tiers in one order are updated in a fixed order (sorted by id) to avoid deadlocks. No network calls inside the transaction.
+  - **Releasing expired holds:**
+    - An ARQ cron job runs every 30 seconds. It works in batches (`SELECT … FOR UPDATE SKIP LOCKED`), marks each order expired and subtracts its quantities.
+    - Checkout also releases expired holds inline for the tiers it needs before deciding "sold out", so seats come back on time even if the worker is late.
+    - Releasing is idempotent: an order is released at most once.
+  - **Remaining** = quantity − reserved_count. The public API adds `remaining` and a `sold_out` sale state. The event page shows "Sold out", and "Only N left" when remaining ≤ 10 or ≤ 10% of quantity.
+
+**D-036: Orders as holds** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - `orders`: id, user_id, event_id, status (`pending_payment` | `paid` | `expired` | `cancelled` | `refunded`), hold_expires_at, subtotal_paise, discount_paise, total_paise, promo_code_id (nullable), currency (`INR`), idempotency_key, razorpay_order_id (nullable, used in Milestone 6), paid_at, cancelled_at, created_at, updated_at. A `pending_payment` order **is** the hold. D-014's hold states map like this: active = `pending_payment`, converted = `paid`, expired = `expired`, released = `cancelled`.
+  - `order_items`: id, order_id, tier_id, quantity, plus unit_price_paise and tier_name snapshotted at hold time.
+  - **One active hold per buyer per event** (D-016) is enforced by a partial unique index on `orders(user_id, event_id) WHERE status = 'pending_payment'`. Before creating a hold, the buyer's own expired pending order for that event is released inline.
+  - At most 4 tickets per order (D-016). The hold length is a setting, `HOLD_MINUTES`, default 10.
+  - **Idempotency:** the client sends an `Idempotency-Key` header, unique per user. The same key with the same request returns the same order. The same key with a different request is 409.
+
+**D-037: Pricing and promo usage** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - The server calculates every price from the tiers (it never trusts client prices) and snapshots it on the order.
+  - `promo_codes` gains `used_count`. A promo use is reserved in the same transaction with a conditional update (`used_count < max_uses` when max_uses is set), and given back when the hold expires or is cancelled.
+  - Checked at hold time: the code is active, inside its validity window, belongs to this event, and the buyer hasn't already used it on a pending or paid order.
+  - Percent discounts round down to whole paise. A discount never makes the order cost less than ₹1 per ticket.
+  - `POST /api/checkout/quote` returns the same calculation without reserving anything, so the UI can show the discount before reserving.
+
+**D-038: Organiser guardrails once seats are reserved** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - A tier's quantity can't go below its reserved_count, and a tier with reserved_count > 0 can't be deleted.
+  - Price changes are allowed but only affect new orders; existing orders keep their snapshot.
+  - Cancelling an event releases all of its pending holds. Paid orders are handled by refunds in Milestone 9.
+
+**D-039: Milestone 5 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision: choices made while building D-035 to D-038, all within those decisions:
+  - **Module boundary:**
+    - Booking touches tiers and promo codes only through `app/modules/events/inventory.py`: conditional-update functions that run in booking's transaction.
+    - Cancelling an event releases holds through a hook registry (`events/hooks.py`). Booking registers its release function at import, and `cancel_event` runs the hooks before it commits. The dependency stays one way (booking → events).
+  - **Cancel race:** the reservation transaction takes a share lock on the event row (`FOR SHARE`). Cancelling takes the row lock that organiser writes already use. A hold therefore either commits before the cancel, and the cancel's hook releases it, or it waits and then sees "cancelled". No hold can survive a cancellation.
+  - **Lock order everywhere:** event row, then orders, then tiers in id order, then promo codes.
+  - **Inline release** frees *all* expired holds of the event being booked, not only the tiers in the request (a superset of D-035; simpler and still cheap). Reading or listing orders also releases the buyer's expired holds, so nobody sees a stale "on hold". Releasing locks orders `FOR UPDATE`, re-checks `pending_payment` and adds up the decrements before applying them.
+  - **Extra columns:**
+    - `orders.request_hash` (SHA-256 of the canonical request) tells "same retry" from "same key, different request".
+    - `orders.promo_code` keeps the code text for display.
+    - `order_items.position` keeps the line order.
+    - `order_items.tier_id` is `ON DELETE SET NULL`, so a tier with no live holds can still be deleted and the order keeps its copied name.
+    - `orders.event_id` and `user_id` are `RESTRICT`.
+    - CHECK `total = subtotal − discount`, and item quantity 1–4.
+  - **Promo once per buyer** is checked inside the reservation transaction. Two simultaneous holds by one buyer for one event are impossible anyway (the partial unique index), so a race can't use a code twice.
+  - **Errors:**
+    - Sold out is 409, with one entry per short tier at `loc ["body","items",<tier id>]` ("Only 1 left for General." / "General is sold out.").
+    - A second hold is 409 with the blocking `order_id`.
+    - Limits and tier rules are 422 on `items`; promo problems are 422 on `promo_code`.
+    - An event that has started is 422 "sales have closed".
+    - Cancelling a paid order is 409. Cancelling a hold that has already expired marks it `expired`.
+  - **Promo guardrail:** `max_uses` can't be set below `used_count` (the same idea as D-038 for tiers).
+  - **Public tiers** get `low_stock` worked out by the server (the D-035 rule), so the web app doesn't repeat the threshold. `price_from` skips sold-out tiers.
+  - **Web:**
+    - `/checkout?order=<id>` shows a hold, so a refresh keeps the countdown.
+    - The countdown uses `server_now` from each order response to correct for a wrong device clock.
+    - At 00:00 the page asks the server every 2 seconds until the order says expired.
+    - The Idempotency-Key is stored in sessionStorage per (event, items, promo) and cleared once a hold succeeds. A retry after a lost answer reuses it, and a later checkout of the same seats gets a new one.
+    - "Pay ₹X" only explains that payment arrives in Milestone 6.

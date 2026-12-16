@@ -57,6 +57,8 @@ def _tier_out(tier: TicketTier, tz: str) -> TierOut:
         sale_starts_at_local=_local(tier.sale_starts_at, tz),
         sale_ends_at_local=_local(tier.sale_ends_at, tz),
         sort_order=tier.sort_order,
+        reserved_count=tier.reserved_count,
+        sold_count=tier.sold_count,
     )
 
 
@@ -72,6 +74,7 @@ def _promo_out(promo: PromoCode, tz: str) -> PromoOut:
         valid_from_local=_local(promo.valid_from, tz),
         valid_until_local=_local(promo.valid_until, tz),
         is_active=promo.is_active,
+        used_count=promo.used_count,
     )
 
 

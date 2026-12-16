@@ -215,6 +215,8 @@ class TierOut(BaseModel):
     sale_starts_at_local: datetime | None
     sale_ends_at_local: datetime | None
     sort_order: int
+    reserved_count: int  # seats in active holds plus sold (D-035)
+    sold_count: int
 
 
 class PromoOut(BaseModel):
@@ -228,6 +230,7 @@ class PromoOut(BaseModel):
     valid_from_local: datetime | None
     valid_until_local: datetime | None
     is_active: bool
+    used_count: int
 
 
 class EventSummary(BaseModel):
@@ -263,7 +266,7 @@ class EventOut(EventSummary):
 
 # --- Public responses (D-031) ------------------------------------------------------------
 # Only what the buyer pages need: no promo codes, no organiser details, no event id.
-# Inventory (Milestone 5) will add an optional `remaining` to PublicTier.
+# `remaining` counts seats not held or sold (D-035).
 
 
 class PublicTier(BaseModel):
@@ -271,7 +274,9 @@ class PublicTier(BaseModel):
     name: str
     description: str
     price_paise: int
-    sale_state: Literal["on_sale", "not_started", "ended"]
+    sale_state: Literal["on_sale", "not_started", "ended", "sold_out"]
+    remaining: int
+    low_stock: bool  # show "Only N left"
     sale_starts_at: datetime | None
     sale_starts_at_local: datetime | None
     sale_ends_at: datetime | None

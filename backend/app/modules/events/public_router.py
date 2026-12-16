@@ -107,6 +107,8 @@ async def get_event(slug: str, db: Db, storage: Store, viewer: OptionalUser) -> 
                 description=t.description,
                 price_paise=t.price_paise,
                 sale_state=public.sale_state(t, event, now).value,
+                remaining=public.remaining(t),
+                low_stock=public.low_stock(t),
                 sale_starts_at=t.sale_starts_at,
                 sale_starts_at_local=to_local(t.sale_starts_at, tz) if t.sale_starts_at else None,
                 sale_ends_at=t.sale_ends_at,

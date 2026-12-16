@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.errors import ConflictError, FieldError, ForbiddenError, NotFoundError, RuleError
 from app.core.storage import Storage
-from app.modules.events import images
+from app.modules.events import hooks, images
 from app.modules.events.models import Event, EventStatus, PromoCode, PromoKind, TicketTier
 from app.modules.events.schemas import (
     EventCreate,
@@ -236,6 +236,9 @@ async def cancel_event(db: AsyncSession, event: Event) -> Event:
         )
     event.status = EventStatus.CANCELLED
     event.cancelled_at = now_utc()
+    # Pending holds are released in this same transaction (D-038); paid orders wait for
+    # the refund flow (Milestone 9).
+    await hooks.run_cancel_hooks(db, event.id)
     return await _reload(db, event)
 
 
@@ -345,6 +348,14 @@ async def update_tier(
         else tier.sale_ends_at
     )
     quantity = body.quantity if body.quantity is not None else tier.quantity
+    # The event row is locked (get_event write=True) and checkout share-locks it, so this
+    # reserved_count can't change under us (D-038).
+    if quantity < tier.reserved_count:
+        raise FieldError(
+            "quantity",
+            f"{tier.reserved_count:,} tickets are already reserved or sold in this tier, so "
+            f"the quantity can't go below {tier.reserved_count:,}.",
+        )
     _check_tier(
         event,
         quantity=quantity,
@@ -368,6 +379,11 @@ async def delete_tier(db: AsyncSession, event: Event, tier_id: uuid.UUID) -> Eve
     tier = _get_tier(event, tier_id)
     if event.status == EventStatus.PUBLISHED and len(event.tiers) == 1:
         raise ConflictError("A published event needs at least one ticket tier.")
+    if tier.reserved_count > 0:
+        raise ConflictError(
+            "This tier has reserved or sold tickets, so it can't be deleted. "
+            "Lower its quantity to stop further sales instead."
+        )
     event.tiers.remove(tier)
     return await _reload(db, event)
 
@@ -456,6 +472,12 @@ async def update_promo(
     promo.code, promo.kind, promo.value = code, kind, value
     promo.valid_from, promo.valid_until = valid_from, valid_until
     if "max_uses" in sent:
+        if body.max_uses is not None and body.max_uses < promo.used_count:
+            raise FieldError(
+                "max_uses",
+                f"This code is already used {promo.used_count} times, so the limit can't "
+                f"go below {promo.used_count}.",
+            )
         promo.max_uses = body.max_uses
     if body.is_active is not None:
         promo.is_active = body.is_active

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # Uploaded files (D-028b). "local" keeps them on disk under media_root, served at
     # /media; a cloud backend (S3-compatible) is added at deployment.
     storage_backend: str = "local"
+
+    # How long a seat hold lasts before its seats are released (D-036).
+    hold_minutes: int = 10
     media_root: Path = REPO_ROOT / "media"
 
     @property

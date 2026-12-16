@@ -43,7 +43,7 @@ make migrate              # apply database migrations
 ```bash
 make backend    # API on http://localhost:8000  (docs: http://localhost:8000/docs)
 make frontend   # web app on http://localhost:5180
-make worker     # background job worker (optional for now)
+make worker     # background jobs: releases expired seat holds every 30 seconds
 ```
 
 Open http://localhost:5180. The page shows whether the API, database and Redis are up.
@@ -97,7 +97,9 @@ It creates a demo organiser and seven events in different cities: five on sale, 
 
 Log in with those at http://localhost:5180/login, then open http://localhost:5180/organiser. The password changes every time you run `make seed`, so use the latest one. Running it again doesn't add duplicates: it refreshes the same events and moves their dates forward so they stay upcoming. It only works in development (it refuses when `APP_ENV=production`).
 
-**Browse as a buyer.** http://localhost:5180 lists what's on. Open an event, add up to 4 tickets and press "Book". You're asked to log in if needed, and after logging in you come back to the event with the same tickets selected. Checkout itself (holds and payment) comes in the next milestone.
+**Browse as a buyer.** http://localhost:5180 lists what's on. Open an event, add up to 4 tickets and press "Book". You're asked to log in if needed, and after logging in you come back to the event with the same tickets selected. At checkout, try a promo code from the event's editor, then press "Reserve tickets": your seats are held and a countdown starts. "Cancel and release seats" gives them back, and your orders are listed on your account page. Payment comes in the next milestone.
+
+**How seat holds work.** Reserving takes the seats at once with one database update that refuses to go past the tier's quantity, so two people can never get the last seat. A hold lasts `HOLD_MINUTES` (default 10, set in `.env`); if you don't pay in time, the seats go back on sale automatically.
 
 **Create and publish an event.** On your account page, choose "Become an organiser", then "Open the organiser dashboard" (or go to http://localhost:5180/organiser). The steps are: "Create event" → fill in the details → add ticket tiers (prices in rupees) → optionally upload a cover and add promo codes → "Publish event". Use "Preview" in the editor to see the public page, even for a draft (only you and admins can see a draft).
 
