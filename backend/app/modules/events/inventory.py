@@ -60,6 +60,22 @@ class EventBrief:
 
 
 @dataclass(frozen=True)
+class EventDetails:
+    """What a ticket (screen or email) shows about its event."""
+
+    id: uuid.UUID
+    slug: str
+    title: str
+    status: EventStatus
+    starts_at: datetime
+    ends_at: datetime
+    timezone: str
+    venue_name: str
+    venue_address: str
+    city: str
+
+
+@dataclass(frozen=True)
 class Promo:
     id: uuid.UUID
     code: str
@@ -129,6 +145,30 @@ async def event_briefs(db: AsyncSession, ids: Iterable[uuid.UUID]) -> dict[uuid.
             starts_at=e.starts_at,
             timezone=e.timezone,
             venue_name=e.venue_name,
+            city=e.city,
+        )
+        for e in rows
+    }
+
+
+async def event_details(
+    db: AsyncSession, ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, EventDetails]:
+    wanted = set(ids)
+    if not wanted:
+        return {}
+    rows = await db.scalars(select(Event).where(Event.id.in_(wanted)))
+    return {
+        e.id: EventDetails(
+            id=e.id,
+            slug=e.slug,
+            title=e.title,
+            status=e.status,
+            starts_at=e.starts_at,
+            ends_at=e.ends_at,
+            timezone=e.timezone,
+            venue_name=e.venue_name,
+            venue_address=e.venue_address,
             city=e.city,
         )
         for e in rows
@@ -268,10 +308,13 @@ __all__ = [
     "CheckoutEvent",
     "CheckoutTier",
     "EventBrief",
+    "EventDetails",
+    "EventStatus",
     "Promo",
     "Reserved",
     "checkout_event",
     "event_briefs",
+    "event_details",
     "find_promo",
     "lock_for_booking",
     "on_event_cancelled",

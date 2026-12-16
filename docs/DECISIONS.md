@@ -350,3 +350,83 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - Cancel is hidden while confirming.
     - The confirmation ("You're in!") is the one celebratory entrance, documented in DESIGN.md (Motion), and instant with reduced motion.
     - The account's order rows link to the order page for paid and refunded orders.
+
+**D-047: Review of D-046** · 2026-12-16 · Accepted (planning chat)
+- Decision: D-046 (the Milestone 6 builder choices) is approved as written.
+
+**D-048: Tickets** · 2026-12-16 · Accepted (planning chat)
+- Decision: a new `tickets` module.
+  - The `tickets` table has: id, order_id, order_item_id, event_id, tier_id, user_id, code, status (`valid` | `used` | `void`), issued_at, checked_in_at, checked_in_by (nullable, for Milestone 8), voided_at, void_reason, created_at and updated_at.
+  - `code` is a unique short code for manual entry: 8 characters of Crockford base32 from a cryptographic random source, shown as `XXXX-XXXX`.
+  - One ticket per seat. Tickets are created inside the same transaction that marks an order paid (payments settlement calls a tickets public function), idempotently: unique (order_item_id, seat_number), so repeated confirmations never create extra tickets.
+  - When an order becomes refunded (late payment, double payment, Milestone 9 refunds) or its event is cancelled, its tickets become void in the same transaction.
+
+**D-049: QR token** · 2026-12-16 · Accepted (planning chat)
+- Decision: QR tokens are signed with Ed25519 (the `cryptography` library), so a scanner can check them with only the public key (offline scanning is a stretch goal).
+  - Format: base64url without padding of a version byte, a key id byte, the ticket id (16 bytes), the event id (16 bytes), then the 64-byte signature over everything before it. The QR text is `PV1.` followed by that string.
+  - No personal data in the token. The token proves authenticity only: whether a ticket is valid (not used, not void, the right event) always comes from the database.
+  - Settings: `TICKET_SIGNING_KEY` (base64 private key) and `TICKET_KEY_ID`. `make ticket-key` prints a new key. In development, if it is unset, a key is generated into a git-ignored local file on first use, with a warning.
+  - `GET /api/tickets/public-keys` lists the public key(s) by key id, for the scanner. The private key is never logged.
+- Note: supersedes the "PyJWT-signed payloads" line in the original stack (ARCHITECTURE).
+
+**D-050: Email with an outbox** · 2026-12-16 · Accepted (planning chat)
+- Decision: a new `notify` module.
+  - The `notifications` table has: id, kind (`ticket_confirmation` | `refund_notice` | `verify_email` | `password_reset`), user_id, ref_id (an order or token reference), status (`pending` | `sent` | `failed`), attempts, last_error, next_attempt_at, sent_at and created_at; unique (kind, ref_id), so the same email is never queued twice.
+  - Rows are inserted in the same transaction as the business change (order paid, refund decided, sign-up, reset request). After the commit an ARQ job sends it right away; an ARQ cron every 30 seconds also sends any pending rows (`SKIP LOCKED`), with retries and backoff up to 5 attempts, then `failed`.
+  - Sending goes through an `EmailSender` interface: `ResendSender` when `RESEND_API_KEY` is set (with Resend's idempotency key, keyed on the notification id) and `OutboxFileSender` for development (writes each email as an `.html` file into a git-ignored outbox folder and logs its path). `EMAIL_FROM` defaults to Resend's test sender.
+  - Templates: Jinja2 with autoescape on, simple email-safe HTML (inline styles, tables) in DESIGN.md's colours and tone, plus a plain-text version.
+
+**D-051: Emails in Milestone 7** · 2026-12-16 · Accepted (planning chat)
+- Decision:
+  - **Ticket confirmation** (on paid): the event, the date and time in the event's time zone, the venue, the order summary, each ticket's code and its QR as an inline PNG (made on the server with `segno`), and a "View your tickets" link.
+  - **Refund notice:** when an automatic refund happens (late payment with no seats, double payment, cancelled event), in plain words, with the amount and that it may take a few days to reach the bank.
+  - **Email verification (D-024):** on sign-up with a password, a link valid for 24 hours; verifying sets `email_verified_at`. Logging in is still allowed while unverified for now; the account page shows a "Verify your email" notice with a resend button (rate-limited).
+  - **Password reset (D-024):** "Forgot password?" always answers the same way whether or not the account exists; the link is valid for 1 hour and works once; setting a new password logs out all other sessions. Rate-limited per email and per IP.
+  - **Tokens for verify and reset:** 32 random bytes; only the SHA-256 hash is stored, in a small `auth_tokens` table (id, user_id, purpose, token_hash, expires_at, used_at, created_at).
+
+**D-052: Milestone 7 implementation choices (builder)** · 2026-12-16 · Accepted (builder; for the planning chat to review)
+- Decision: choices made while building D-048 to D-051, within those decisions:
+  - **Where tickets are issued:** `payments.service.apply_payment` calls `tickets.issue_for_order` right after booking's settlement marks the order paid, in the same transaction. Payments hands tickets a `PaidOrder` (order, event, buyer and items), so tickets never reads booking's tables and booking doesn't import tickets.
+  - **Extra ticket columns:**
+    - `seat_number` (1..quantity within an order item), needed for the unique (order_item_id, seat_number);
+    - `tier_name`, a snapshot like order_items has.
+  - `tier_id` is `SET NULL` like order_items. The code is stored without the dash, with a CHECK on the alphabet. If a random code ever repeats, the insert skips it and the seat gets a new code (up to 5 tries).
+  - **Voiding:**
+    - Cancelling an event voids all its tickets through the events cancel hook (`void_reason = event_cancelled`); the paid orders themselves wait for Milestone 9 refunds.
+    - The refund job voids an order's tickets when that order becomes `refunded` (`void_reason = refunded`). That is the path Milestone 9 refunds will use.
+    - **A double payment refunds only the extra payment:** the order stays paid and its tickets stay valid (D-046). The buyer still gets a refund notice explaining that.
+  - **QR tokens are made when shown, not stored on the ticket:** the same ticket always gives the same token. The list API carries no tokens. A void ticket's API answer has `qr: null`, so there is nothing to scan.
+  - **Key format and rotation:** `TICKET_SIGNING_KEY` is base64 (url-safe or standard) of the raw 32-byte Ed25519 private key. The development key file is `.ticket-signing-key` at the repo root, created owner-only and atomically, so two processes never make two keys. One key id is live; rotating later means listing the old public key under its id in `public-keys`.
+  - **Notifications:**
+    - Extra column `payload` (JSONB): the template's data, captured by the module making the change. Rendering never reads other modules' tables, and an email shows what was true when it was queued. For verify and reset emails it holds the one-time link (needed because only the token's hash is stored) and is wiped once the email is sent or has failed.
+    - `ref_id`s: the order id for ticket confirmations; the payment id for refund notices (each refunded payment gets its own email); the auth token id for verify and reset emails (each new link is a new email).
+    - The new rows are handed to `send_soon` only if their transaction committed (SQLAlchemy session events).
+  - **Delivery:**
+    - The row lock is held during the send (at most 10 seconds), which is what makes "job and cron at once" send once.
+    - The Resend idempotency key is `notification-<id>`.
+    - Backoff is 30 seconds, 2 minutes, 10 minutes and 30 minutes; the fifth failure is final.
+    - Errors that can't succeed later (Resend 4xx other than 409 and 429, such as the test sender's "only to your own address" 403, or a deleted account) fail at once.
+    - The cron runs at :10 and :40 each minute, up to 50 emails a run.
+    - `OutboxFileSender` is used whenever `RESEND_API_KEY` is empty.
+  - **Emails:**
+    - Same dark lobby look as the app, with the QR on white and the event time in the event's zone, named ("7:30 PM IST").
+    - The refund notice is queued when the refund is decided (D-050). It has three wordings: seats gone, event cancelled, extra payment.
+    - Images are 456px PNGs shown at 200px.
+  - **Verify and reset:**
+    - The link opens a page that POSTs the token, so mail scanners that prefetch links don't use it up. Verifying also works when logged out.
+    - Resending the verify link: 3 an hour per user, 409 if already verified.
+    - Reset requests: over 10 an hour per IP gives 429; over 3 an hour per email still gets the same answer but sends nothing, which would otherwise reveal that the account exists.
+    - Using a reset link retires the user's other reset links, logs out every session except the browser making the request (if it is the same user), and marks the email verified.
+    - A Google-only account can use reset to set its first password.
+    - The form lives at `/forgot-password`, linked from `/login`.
+  - **Backfill:** the migration issues tickets for orders already paid (test payments from Milestone 6), void if their event was cancelled, with no emails. It's done in the migration so both machines get it from `make migrate`.
+  - **Web:**
+    - QR codes are drawn in the browser with `uqr` (small, no dependencies) as one SVG path.
+    - New DESIGN.md tokens QR Ink and QR Paper, the only light surface in the app.
+    - "My tickets" is in the buyer header and the account page header.
+    - The confirmation screen links to `/tickets`.
+  - **Resend, from its docs (2026-12-16):**
+    - A User-Agent is required (`pravesh/0.7`).
+    - `Idempotency-Key` is kept for 24 hours.
+    - Inline images are attachments with `content_id`, referenced as `cid:`.
+    - Without a verified domain, `onboarding@resend.dev` only sends to the Resend account's own address.

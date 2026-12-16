@@ -4,7 +4,7 @@ Last updated: 2026-12-16
 
 ## Current phase
 
-**Milestone 6 (Razorpay payment, webhook and order confirmation, test mode): done.** Next: Milestone 7 (QR tickets and email).
+**Milestone 7 (QR tickets and email): done.** Next: Milestone 8 (check-in scanner PWA).
 
 ## Done
 
@@ -24,12 +24,18 @@ Last updated: 2026-12-16
   - A late payment takes its seats again or is refunded automatically through a refund job.
   - The "You're in!" confirmation, and refund states in the order list.
   - Tests run with mocked Razorpay HTTP. Webhook, verify and cron confirming the same payment at once give exactly one confirmation.
+- Milestone 7: QR tickets and email (D-047 to D-052):
+  - Paying issues one ticket per seat in the same transaction (exactly once, even when the webhook, verify and the cron confirm together). Refunds and event cancellation void tickets.
+  - Each ticket has an Ed25519-signed QR token (no personal data) and a short code (`XXXX-XXXX`). Public keys are at `/api/tickets/public-keys`; `make ticket-key` prints a key.
+  - An email outbox (`notifications`) is written in the business transaction and sent by an ARQ job plus a 30-second cron, with retries. Emails go through Resend, or to `outbox/` files when there's no key.
+  - Four emails: ticket confirmation (with QR images), refund notice, verify your email, and password reset.
+  - Web: My tickets (`/tickets`), the ticket view with a large QR (`/tickets/:id`), "Forgot password?", the reset and verify pages, the verify notice on the account page, and the confirmation screen linking to the tickets.
 - Milestone 4: public catalogue API (listing with filters, search and cursor pages; event page by slug with owner preview of drafts), the Discover page, the marquee event page with ticket stubs and the 4-ticket limit, login-and-return booking, a checkout placeholder, and `make seed` demo data (D-030 to D-033).
 
 ## Next steps (in order)
 
-1. Milestone 7: QR tickets + email. Issue tickets when an order becomes paid (`apply_payment` → paid), signed QR codes, the order confirmation email and the refund email (TODO in `payments/service.refund`), plus email verification and password reset (D-024).
-2. Milestone 8: check-in scanner PWA.
+1. Milestone 8: check-in scanner PWA. Staff scan the QR (or type the code); the signature is checked with the public key, then one locked update marks the ticket used. Duplicate, void and wrong-event tickets are refused.
+2. Milestone 9: organiser dashboard, refunds and CSV export (refunds will void tickets through the existing refund path).
 
 ## Milestones (draft, to be rewritten for B1)
 
@@ -39,7 +45,7 @@ Last updated: 2026-12-16
 4. Public event pages: **done 2026-12-16**
 5. Checkout + inventory holds: **done 2026-12-16**
 6. Razorpay payment + webhook + order confirmation: **done 2026-12-16**
-7. QR tickets + email
+7. QR tickets + email: **done 2026-12-16**
 8. Check-in scanner PWA
 9. Organiser dashboard + refunds + CSV export
 10. Tests, k6 load test, CI, deployment, README
@@ -54,12 +60,14 @@ Last updated: 2026-12-16
 - Later improvement: social preview tags (Open Graph) for event pages need server rendering (D-031).
 - Cloud storage for covers (S3-compatible) is still to do, at deployment (Milestone 10).
 - Deployment note for Milestone 10: behind the Vercel proxy, run uvicorn with `--proxy-headers --forwarded-allow-ips=...` so rate limits see the real client IP, and set `APP_ENV=production` (Secure cookie).
-- Existing local `.env` files need the new lines from `.env.example`: ports (`FRONTEND_PORT`, `API_PORT`, `CORS_ORIGINS=http://localhost:5180`) auth (`FRONTEND_URL`, `SESSION_COOKIE_SECURE`, `GOOGLE_*`) storage (`STORAGE_BACKEND`) and, optionally, holds (`HOLD_MINUTES`, default 10) and Razorpay test keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`).
-- For the planning chat to review: D-046 (Milestone 6 builder choices, including the payments module refining D-004).
+- Existing local `.env` files need the new lines from `.env.example`: ports (`FRONTEND_PORT`, `API_PORT`, `CORS_ORIGINS=http://localhost:5180`) auth (`FRONTEND_URL`, `SESSION_COOKIE_SECURE`, `GOOGLE_*`) storage (`STORAGE_BACKEND`) and, optionally, holds (`HOLD_MINUTES`, default 10), Razorpay test keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), and Milestone 7's email and ticket settings (`RESEND_API_KEY`, `EMAIL_FROM`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`; all optional in development).
+- For the planning chat to review: D-052 (Milestone 7 builder choices: where tickets are issued, the notifications `payload` column, a double payment keeping its tickets, the rate-limit details, the backfill in the migration).
+- **Resend key (optional):** without `RESEND_API_KEY`, emails are written to `outbox/` (open the `.html` files). To send real emails, follow README "Tickets and emails". Without a verified domain, Resend's test sender only delivers to your own Resend account's address.
+- **Ticket signing key:** each machine generates its own development key (`.ticket-signing-key`). To share one key, run `make ticket-key` and put `TICKET_SIGNING_KEY` and `TICKET_KEY_ID` in `.env` on both machines. This is required before deployment (Milestone 10).
 - **Try one real test payment:** create Razorpay test keys (README "Razorpay test mode"), add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env` on each machine, keep `make worker` running, and pay a hold with a test card or `success@razorpay`. Only mocked Razorpay calls are tested so far.
 - Optional: a webhook through a tunnel (cloudflared) with `RAZORPAY_WEBHOOK_SECRET`. Not needed in development: the reconcile cron confirms payments within about 2 minutes, and verify usually does it at once.
 - Later (Milestone 9): when refunding a paid order, keep D-046's edge in mind: a late payment's promo use isn't counted if the code was fully used by then.
-- Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, and sends refunds.
+- Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, sends refunds, and sends (or writes to `outbox/`) every email.
 
 ## Blockers
 

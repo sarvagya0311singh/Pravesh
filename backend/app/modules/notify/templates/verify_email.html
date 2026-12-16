@@ -1,0 +1,9 @@
+{% extends "_layout.html" %}
+{% block preheader %}Confirm this is your email address.{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 16px 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:1.3;font-weight:600;color:#F3EEE4;">Verify your email</h1>
+<p style="margin:0 0 8px 0;">Hi {{ name }}, welcome to Pravesh. Confirm this is your email address so we can send your tickets and help you get back in if you forget your password.</p>
+{% with href=link, label="Verify my email" %}{% include "_button.html" %}{% endwith %}
+<p style="margin:16px 0 0 0;color:#A39C8E;font-size:13px;">The link works for 24 hours. If the button doesn't work, paste this into your browser:<br><a href="{{ link }}" style="color:#E6C27A;word-break:break-all;">{{ link }}</a></p>
+<p style="margin:16px 0 0 0;color:#A39C8E;font-size:13px;">If you didn't create a Pravesh account, you can ignore this email.</p>
+{% endblock %}

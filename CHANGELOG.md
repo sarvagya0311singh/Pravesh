@@ -5,6 +5,94 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-16 · Account B · main (6)
+
+Milestone 7: QR tickets and email (two commits: backend, then web).
+- **Decisions:** recorded D-047 (D-046 approved; removed from open questions) and D-048 to D-051 from the planning chat (tickets, the QR token, the email outbox, the emails). D-052 records the builder's choices (for review). D-049 replaces the original "PyJWT" QR line in ARCHITECTURE.
+- **Backend:**
+  - New `tickets` module (`models`, `codes`, `signing`, `service`, `schemas`, `router`, `cli`):
+    - One ticket per seat, issued inside `apply_payment`'s transaction (unique (order_item_id, seat_number), `ON CONFLICT DO NOTHING`).
+    - 8-character Crockford codes from `secrets`.
+    - Voided by the event-cancel hook and when the refund job refunds an order.
+    - Ed25519 QR tokens `PV1.…` (version, key id, ticket id, event id, signature).
+    - Endpoints: `GET /api/me/tickets`, `GET /api/me/tickets/{id}`, `GET /api/tickets/public-keys`.
+    - `make ticket-key`. In development the key is generated into `.ticket-signing-key` (git-ignored).
+  - New `notify` module (`models`, `senders`, `render`, `service`, `jobs`, `templates/`):
+    - The `notifications` outbox (unique (kind, ref_id)), written in the business transaction and handed to an ARQ job after the commit.
+    - The `send_pending_notifications` cron every 30 seconds (`SKIP LOCKED`, with the lock held during the send), retrying after 30 seconds, 2, 10 and 30 minutes, then failed.
+    - `ResendSender`: a User-Agent, `Idempotency-Key: notification-<id>`, and inline QR attachments with `content_id`.
+    - `OutboxFileSender`: `.html` and `.txt` files in `outbox/`.
+    - Jinja2 templates (autoescape) in DESIGN.md's look: ticket confirmation with segno QR PNGs, refund notice, verify email, password reset.
+  - Identity:
+    - The `auth_tokens` table (only SHA-256 hashes).
+    - Sign-up queues the verify email.
+    - `POST /api/auth/verify-email`, `/verify-email/resend` (3 an hour), `/password-reset` (the same answer always; 10 an hour per IP, 3 an hour per email), `/password-reset/confirm` (single use, 1 hour; logs out other sessions).
+    - `contact_for` for notify.
+  - Payments: issues the tickets and queues the confirmation when an order becomes paid. Queues a refund notice (seats gone, event cancelled, or extra payment) when a refund is decided. The refund job voids a refunded order's tickets. The Milestone 6 TODO is gone.
+  - `core/queue.py` (shared ARQ pool). `events.inventory.event_details`. New settings: `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`, `TICKET_KEY_FILE`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_OUTBOX_DIR`. New dependencies: `cryptography`, `jinja2`, `segno`.
+  - Migration `21abf22fc1e2`: tickets, notifications and auth_tokens, plus a **backfill of tickets for already-paid orders** (no emails). Tested: a paid order got one ticket per seat and an expired one got none. It round-trips, and `alembic check` is clean.
+  - Tests: 74 new (220 in total), written before the code:
+    - Tickets (37):
+      - one valid ticket per seat with unique codes;
+      - **webhook, verify, cron and a second webhook at once: the tickets and the confirmation email once**;
+      - late payments;
+      - refunds and cancellation void (and a rolled-back cancel doesn't);
+      - the token round trip;
+      - tampered, wrong-key, wrong-event, forged and garbage tokens fail;
+      - no personal data in the token;
+      - the development key file, and the production error;
+      - own-only API, grouping and order, void tickets have no QR;
+      - public keys verify a token.
+    - Notify (25):
+      - queued once;
+      - a rollback queues nothing;
+      - **the job and the cron together send once (5 rounds)**;
+      - backoff, then failed after 5 attempts;
+      - permanent errors;
+      - links wiped;
+      - rendering (codes, `cid:` QR PNGs, time in the event's zone, escaping, ₹ grouping);
+      - the outbox file;
+      - the Resend request and its retry rules (mocked with respx).
+    - Auth emails (12):
+      - a verify link works once and expires after 24 hours;
+      - resend limits;
+      - reset gives the same answer for unknown emails;
+      - single use, a 1-hour expiry;
+      - logs out every session (keeping the requester's own);
+      - retires older links;
+      - the password is checked;
+      - per-email and per-IP limits.
+    - Deliberately breaking any of 19 safeguards makes a test fail, among them:
+      - skip-locked;
+      - the pending check;
+      - backoff;
+      - link wiping;
+      - dedupe;
+      - the cancel hook;
+      - the seat dedupe;
+      - signature, event and owner checks;
+      - single use;
+      - expiry;
+      - purpose;
+      - logout;
+      - the email rate limit;
+      - the late-payment issue;
+      - refund voiding.
+  - Checked by hand:
+    - A real hold in the dev app was paid through `apply_payment` (Razorpay faked), and its emails went to `outbox/`.
+    - The ticket page's QR, read from a screenshot by OpenCV, verified against `/api/tickets/public-keys`. The email's QR PNGs decode too.
+- **Web:**
+  - `/tickets` (My tickets): event stubs with the date stub, a perforation and ticket rows; upcoming first, then past.
+  - `/tickets/:id`: the event, a large QR drawn as SVG with `uqr` on a white panel (new DESIGN.md tokens QR Ink and QR Paper), the code, the status as an icon and a word, void reasons and no QR for void tickets, and the brightness tip.
+  - "My tickets" in the header and on the account page.
+  - The confirmation screen's "View your tickets" button.
+  - "Forgot password?" on `/login`, plus `/forgot-password` (always the same message), `/reset-password` and `/verify-email` (posts the token once).
+  - The "Verify your email" notice with "Send a new link" on `/account`.
+  - Tests: 15 new (95 in total): the ticket QR and code, a void ticket, not found, the tickets list order and links, the empty state, forgot password giving the same message for any email, the rate limit, reset success and an expired link, verify success and a used link, the account notice and resend.
+  - Checked in a browser at 390px and 1280px: the confirmation, My tickets, the ticket, the account notice, the verify link from the outbox, log in, and forgot password. The two throwaway buyers were deleted afterwards (seat counts restored and checked consistent).
+- **Docs:** README "Tickets and emails" (the outbox, Resend setup and its limits without a domain, `make ticket-key`) and an updated status line; `.env.example` (four new settings); DESIGN.md (the QR ticket component and the QR tokens); ARCHITECTURE (tickets and notify modules, auth links, flows, layout); PROGRESS.
+- **Files:** `backend/app/modules/{tickets,notify}/*`, `backend/app/modules/identity/{models,service,router,schemas,contacts,__init__}.py`, `backend/app/modules/payments/service.py`, `backend/app/modules/events/inventory.py`, `backend/app/core/{config,queue}.py`, `backend/app/{main,worker}.py`, `backend/migrations/{env.py,versions/21abf22fc1e2_*.py}`, `backend/tests/{conftest,test_payments,test_tickets,test_notify,test_auth_emails}.py`, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/src/{routes.tsx,index.css}`, `frontend/src/lib/{tickets,auth}.ts`, `frontend/src/components/tickets/*`, `frontend/src/components/auth/VerifyEmailNotice.tsx`, `frontend/src/components/buyer/SiteHeader.tsx`, `frontend/src/pages/{ForgotPasswordPage,ResetPasswordPage,VerifyEmailPage,AccountPage,LoginPage}.tsx`, `frontend/src/pages/buyer/{MyTicketsPage,TicketPage,CheckoutPage}.tsx`, tests, `frontend/package*.json`, `Makefile`, `.gitignore`, `.env.example`, `README.md`, `DESIGN.md`, `docs/*`.
+
 ## 2026-12-16 · Account B · main (5)
 
 Milestone 6: Razorpay payment, webhook and order confirmation, in test mode only (two commits: backend, then web).

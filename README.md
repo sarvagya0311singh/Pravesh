@@ -7,7 +7,7 @@ The headline goal is **no overselling under load**, proven with a k6 load test.
 Stack: React + Vite + TypeScript frontend, FastAPI (Python) modular-monolith backend, PostgreSQL, Redis, ARQ worker.
 See [`docs/`](docs/) for scope, architecture and decisions.
 
-> Status: Milestone 1 (project skeleton). There is a health page, but no features yet.
+> Status: Milestone 7 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails). Next: the check-in scanner.
 
 ## Quickstart
 
@@ -147,6 +147,38 @@ In the Dashboard (Test Mode) go to **Account & Settings → Webhooks → Add new
 Razorpay may ask for an OTP when you save a test-mode webhook (their webhook docs list the test one). Some popular tunnel domains are blocked by Razorpay; a quick tunnel's address changes on every run, so update the webhook URL each time.
 
 **Late payments.** If a payment arrives after the hold ended, Pravesh takes the seats again when they're free. If they've gone (or the event was cancelled), it refunds the payment in full through Razorpay automatically; the order shows "Refund on its way" and then "Refunded".
+
+### 8. Tickets and emails
+
+**Tickets.** When an order is paid, Pravesh issues one ticket per seat, in the same database step. Each ticket has a QR code and a short code like `7K3M-QX9P`, which staff can type if the QR won't scan. Buyers find them under **My tickets** (`/tickets`). The QR holds a token signed with an Ed25519 key, so the scanner (Milestone 8) can tell a real ticket from a fake one. Whether the ticket is still valid (not used, refunded or cancelled) is always checked in the database.
+
+**The ticket signing key.** In development you don't need to do anything: the first time a ticket is shown, Pravesh creates a key in `.ticket-signing-key` at the repo root (git-ignored) and logs a warning. Each machine gets its own key, so a QR made on one machine won't verify on the other. That's fine for development. To use one key everywhere, and always outside development:
+```bash
+make ticket-key        # prints two lines; paste them into .env, then restart backend and worker
+```
+```
+TICKET_SIGNING_KEY=...   # the private key: never commit or share it
+TICKET_KEY_ID=1
+```
+The scanner gets the public key from `GET /api/tickets/public-keys`.
+
+**Emails in development (no account needed).** Without `RESEND_API_KEY`, every email is written to the **`outbox/`** folder at the repo root (git-ignored). Each email becomes an `.html` file you can open in a browser (QR images included) and a `.txt` copy, and the worker logs the path. Keep `make worker` running: it sends each email right after the change that caused it, and retries anything pending every 30 seconds. To try it, sign up or reset your password, or pay for a hold, then open the newest file in `outbox/`.
+
+Emails sent so far:
+- ticket confirmation, with the QR codes;
+- refund notice;
+- verify your email, on sign-up (the link works for 24 hours);
+- password reset, from "Forgot password?" on the log-in page (the link works once, for 1 hour).
+
+**Sending real emails with Resend (optional).**
+1. Create a free account at [resend.com](https://resend.com), then go to **API Keys → Create API key** (permission "Sending access" is enough).
+2. Put it in `.env` and restart `make backend` and `make worker`:
+   ```
+   RESEND_API_KEY=re_...
+   EMAIL_FROM=Pravesh <onboarding@resend.dev>
+   ```
+3. **Without your own domain**, Resend's test sender `onboarding@resend.dev` can only send to the email address of your Resend account, so sign up in Pravesh with that address to receive its emails. Emails to anyone else are refused (403), and Pravesh marks them failed without retrying. To email other people, verify a domain in Resend (**Domains → Add domain**, then add the DNS records it shows) and set `EMAIL_FROM` to an address on it.
+4. The free plan allows 100 emails a day and 3,000 a month. Pravesh sends a Resend idempotency key with every email, so a retry never sends it twice.
 
 ### Day to day
 

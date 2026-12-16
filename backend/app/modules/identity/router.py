@@ -8,10 +8,21 @@ from fastapi.responses import RedirectResponse
 
 from app.core import ratelimit
 from app.core.config import get_settings
+from app.modules import notify
 from app.modules.identity import google, service
 from app.modules.identity.dependencies import SESSION_COOKIE, CurrentUser, DbSession
 from app.modules.identity.models import User
-from app.modules.identity.schemas import LoginIn, OrganiserIn, ProvidersOut, RegisterIn, UserOut
+from app.modules.identity.schemas import (
+    ForgotPasswordIn,
+    LoginIn,
+    MessageOut,
+    OrganiserIn,
+    ProvidersOut,
+    RegisterIn,
+    ResetPasswordIn,
+    TokenIn,
+    UserOut,
+)
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 me_router = APIRouter(prefix="/api/me", tags=["me"])
@@ -21,13 +32,27 @@ LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
 REGISTER_MAX_PER_IP = 10
 REGISTER_WINDOW_SECONDS = 60 * 60
+# D-051 limits
+VERIFY_RESEND_MAX = 3  # per user per hour
+RESET_MAX_PER_EMAIL = 3  # per hour; over it, the same answer but no email
+RESET_MAX_PER_IP = 10  # per hour; over it, 429
+LINK_WINDOW_SECONDS = 60 * 60
 
 WRONG_LOGIN = "Wrong email or password."
 EMAIL_TAKEN = "An account with this email already exists. Log in instead."
+BAD_LINK = "This link has expired or was already used. Ask for a new one."
+RESET_SENT = (
+    "If an account exists for that email, we've sent a link to reset the password. "
+    "It works for 1 hour."
+)
 
 
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
+
+
+def _email_key(email: str) -> str:
+    return hashlib.sha256(email.encode()).hexdigest()[:32]
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -79,14 +104,14 @@ async def register(
         user = await service.register(db, name=body.name, email=body.email, password=body.password)
     except service.EmailTakenError:
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_TAKEN) from None
+    await notify.send_soon(db)  # the verify email (D-051)
     await _start_session(db, request, response, user)
     return UserOut.from_user(user)
 
 
 @auth_router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> UserOut:
-    email_key = hashlib.sha256(body.email.encode()).hexdigest()[:32]
-    key = f"login:{email_key}:{_client_ip(request)}"
+    key = f"login:{_email_key(body.email)}:{_client_ip(request)}"
     if await ratelimit.hits(key) >= LOGIN_MAX_FAILURES:
         raise _too_many(await ratelimit.retry_after(key), "Too many failed attempts.")
     user = await service.authenticate(db, email=body.email, password=body.password)
@@ -117,6 +142,59 @@ async def me(user: CurrentUser) -> UserOut:
 @auth_router.get("/providers")
 async def providers() -> ProvidersOut:
     return ProvidersOut(google=get_settings().google_enabled)
+
+
+# --- Email verification and password reset (D-024, D-051) ---------------------------------
+
+
+@auth_router.post("/verify-email")
+async def verify_email(body: TokenIn, db: DbSession) -> UserOut:
+    try:
+        user = await service.verify_email(db, body.token)
+    except service.InvalidLinkError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_LINK) from None
+    return UserOut.from_user(user)
+
+
+@auth_router.post("/verify-email/resend", status_code=status.HTTP_202_ACCEPTED)
+async def resend_verification(user: CurrentUser, db: DbSession) -> MessageOut:
+    if user.email_verified_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Your email is already verified.")
+    key = f"verify-resend:{user.id}"
+    if await ratelimit.hit(key, LINK_WINDOW_SECONDS) > VERIFY_RESEND_MAX:
+        raise _too_many(await ratelimit.retry_after(key), "We've sent a few links already.")
+    try:
+        await service.resend_verification(db, user)
+    except service.AlreadyVerifiedError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Your email is already verified.") from None
+    await notify.send_soon(db)
+    return MessageOut(message=f"We've sent a new link to {user.email}. It works for 24 hours.")
+
+
+@auth_router.post("/password-reset", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_password(body: ForgotPasswordIn, request: Request, db: DbSession) -> MessageOut:
+    """Always the same answer, whether or not the account exists (D-051)."""
+    ip_key = f"reset-ip:{_client_ip(request)}"
+    if await ratelimit.hit(ip_key, LINK_WINDOW_SECONDS) > RESET_MAX_PER_IP:
+        raise _too_many(await ratelimit.retry_after(ip_key), "Too many reset requests.")
+    email_key = f"reset-email:{_email_key(body.email)}"
+    if await ratelimit.hit(email_key, LINK_WINDOW_SECONDS) <= RESET_MAX_PER_EMAIL:
+        await service.request_password_reset(db, body.email)
+        await notify.send_soon(db)
+    return MessageOut(message=RESET_SENT)
+
+
+@auth_router.post("/password-reset/confirm")
+async def reset_password(
+    body: ResetPasswordIn,
+    db: DbSession,
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> MessageOut:
+    try:
+        await service.reset_password(db, body.token, body.password, keep_session=token)
+    except service.InvalidLinkError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_LINK) from None
+    return MessageOut(message="Your password is changed. You're logged out everywhere else.")
 
 
 # --- Google (D-023) ----------------------------------------------------------------------

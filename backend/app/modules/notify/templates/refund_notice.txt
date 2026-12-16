@@ -1,0 +1,7 @@
+Your money is on its way back
+
+{{ explanation }}
+
+We've started a full refund of {{ amount_paise|rupees }} to the account you paid from. It may take a few days (usually 5 to 7 working days) to reach your bank.
+
+You don't need to do anything. Order {{ order_ref }}, {{ event_title }}.

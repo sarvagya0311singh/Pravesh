@@ -1,0 +1,7 @@
+Verify your email
+
+Hi {{ name }}, welcome to Pravesh. Confirm this is your email address so we can send your tickets and help you get back in if you forget your password:
+
+{{ link }}
+
+The link works for 24 hours. If you didn't create a Pravesh account, you can ignore this email.

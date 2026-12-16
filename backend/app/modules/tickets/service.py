@@ -1,0 +1,232 @@
+"""Issuing, voiding and showing tickets (D-048).
+
+- `issue_for_order` runs inside the transaction that marks an order paid (payments calls it
+  right after booking's settlement). One ticket per seat, inserted with ON CONFLICT DO
+  NOTHING on (order_item_id, seat_number): a second confirmation of the same order finds the
+  tickets already there and adds none. The confirmation email is queued in the same
+  transaction (D-050).
+- `void_order_tickets` (refunds) and the event-cancel hook void tickets in the caller's
+  transaction, so a ticket is never left valid for money that went back.
+
+This module never reads booking's tables: payments hands it a `PaidOrder`.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import case, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.errors import NotFoundError
+from app.modules import notify
+from app.modules.events import inventory
+from app.modules.tickets import codes, signing
+from app.modules.tickets.models import Ticket, TicketStatus, VoidReason
+
+TICKET_NOT_FOUND = "Ticket not found."
+CODE_ATTEMPTS = 5  # a repeated 40-bit code is ~never seen; retrying is the safety net
+
+
+@dataclass(frozen=True)
+class PaidItem:
+    order_item_id: uuid.UUID
+    tier_id: uuid.UUID | None
+    tier_name: str
+    quantity: int
+    unit_price_paise: int
+
+
+@dataclass(frozen=True)
+class PaidOrder:
+    order_id: uuid.UUID
+    event_id: uuid.UUID
+    user_id: uuid.UUID
+    subtotal_paise: int
+    discount_paise: int
+    total_paise: int
+    promo_code: str | None
+    items: tuple[PaidItem, ...]
+
+
+def event_when(moment: datetime, tz: str) -> str:
+    """ "Sun, 20 Dec 2026 · 7:30 PM IST": the event's own time zone, named."""
+    local = moment.astimezone(ZoneInfo(tz))
+    hour = local.strftime("%I").lstrip("0")
+    return f"{local:%a}, {local.day} {local:%b %Y} · {hour}:{local:%M %p} {local:%Z}"
+
+
+async def _ensure_tickets(db: AsyncSession, order: PaidOrder) -> None:
+    for _ in range(CODE_ATTEMPTS):
+        existing = set(
+            (
+                await db.execute(
+                    select(Ticket.order_item_id, Ticket.seat_number).where(
+                        Ticket.order_id == order.order_id
+                    )
+                )
+            ).all()
+        )
+        missing = [
+            {
+                "order_id": order.order_id,
+                "order_item_id": item.order_item_id,
+                "seat_number": seat,
+                "event_id": order.event_id,
+                "tier_id": item.tier_id,
+                "tier_name": item.tier_name,
+                "user_id": order.user_id,
+                "code": codes.new_code(),
+            }
+            for item in order.items
+            for seat in range(1, item.quantity + 1)
+            if (item.order_item_id, seat) not in existing
+        ]
+        if not missing:
+            return
+        # No conflict target: a seat issued already AND a (vanishingly rare) repeated code
+        # are both skipped; the loop then fills any seat a repeated code left out.
+        await db.execute(insert(Ticket).values(missing).on_conflict_do_nothing())
+    raise RuntimeError(f"couldn't issue unique ticket codes for order {order.order_id}")
+
+
+async def issue_for_order(db: AsyncSession, order: PaidOrder) -> list[Ticket]:
+    """One valid ticket per seat, plus the confirmation email, in the caller's transaction.
+    Safe to call again: nothing is added the second time."""
+    await _ensure_tickets(db, order)
+    issued = list(
+        (
+            await db.scalars(
+                select(Ticket)
+                .where(Ticket.order_id == order.order_id)
+                .order_by(Ticket.created_at, Ticket.order_item_id, Ticket.seat_number)
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    )
+    event = (await inventory.event_details(db, {order.event_id}))[order.event_id]
+    await notify.queue(
+        db,
+        notify.NotificationKind.TICKET_CONFIRMATION,
+        user_id=order.user_id,
+        ref_id=order.order_id,
+        payload=_confirmation(order, event, issued),
+    )
+    return issued
+
+
+def _confirmation(
+    order: PaidOrder, event: inventory.EventDetails, issued: list[Ticket]
+) -> dict[str, object]:
+    """What the confirmation email shows, captured now (D-052)."""
+    return {
+        "event": {
+            "title": event.title,
+            "when": event_when(event.starts_at, event.timezone),
+            "venue_name": event.venue_name,
+            "venue_address": event.venue_address,
+            "city": event.city,
+        },
+        "order": {
+            "ref": str(order.order_id).split("-")[-1][-8:].upper(),
+            "lines": [
+                {
+                    "name": i.tier_name,
+                    "quantity": i.quantity,
+                    "unit_price_paise": i.unit_price_paise,
+                }
+                for i in order.items
+            ],
+            "discount_paise": order.discount_paise,
+            "promo_code": order.promo_code,
+            "total_paise": order.total_paise,
+        },
+        "tickets": [
+            {
+                "id": str(t.id),
+                "code": codes.display(t.code),
+                "tier_name": t.tier_name,
+                "token": signing.sign_token(t.id, t.event_id),
+            }
+            for t in issued
+        ],
+        "tickets_url": f"{get_settings().frontend_url.rstrip('/')}/tickets",
+    }
+
+
+async def void_order_tickets(db: AsyncSession, order_id: uuid.UUID, *, reason: str) -> int:
+    """Void an order's tickets that aren't void yet (refunds). Returns how many changed."""
+    return await _void(db, Ticket.order_id == order_id, reason)
+
+
+async def void_event_tickets(db: AsyncSession, event_id: uuid.UUID) -> int:
+    """The event was cancelled: every ticket for it is void (runs in the cancel transaction)."""
+    return await _void(db, Ticket.event_id == event_id, VoidReason.EVENT_CANCELLED)
+
+
+async def _void(db: AsyncSession, where: object, reason: str) -> int:
+    result = await db.execute(
+        update(Ticket)
+        .where(where, Ticket.status != TicketStatus.VOID)  # type: ignore[arg-type]
+        .values(status=TicketStatus.VOID, voided_at=func.now(), void_reason=reason)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+inventory.on_event_cancelled(void_event_tickets)
+
+
+# --- The buyer's tickets ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EventTickets:
+    event: inventory.EventDetails
+    is_past: bool
+    tickets: list[Ticket]
+
+
+async def my_tickets(db: AsyncSession, user_id: uuid.UUID, *, now: datetime) -> list[EventTickets]:
+    """The buyer's tickets grouped by event: upcoming events first (soonest first), then
+    past ones (most recent first)."""
+    rows = list(
+        (
+            await db.scalars(
+                select(Ticket)
+                .where(Ticket.user_id == user_id)
+                .order_by(
+                    case((Ticket.status == TicketStatus.VOID, 1), else_=0),
+                    Ticket.created_at,
+                    Ticket.seat_number,
+                )
+            )
+        ).all()
+    )
+    events = await inventory.event_details(db, {t.event_id for t in rows})
+    grouped: dict[uuid.UUID, list[Ticket]] = {}
+    for ticket in rows:
+        grouped.setdefault(ticket.event_id, []).append(ticket)
+    groups = [
+        EventTickets(event=events[eid], is_past=events[eid].ends_at <= now, tickets=tickets)
+        for eid, tickets in grouped.items()
+        if eid in events
+    ]
+    upcoming = sorted((g for g in groups if not g.is_past), key=lambda g: g.event.starts_at)
+    past = sorted((g for g in groups if g.is_past), key=lambda g: g.event.starts_at, reverse=True)
+    return upcoming + past
+
+
+async def my_ticket(
+    db: AsyncSession, user_id: uuid.UUID, ticket_id: uuid.UUID
+) -> tuple[Ticket, inventory.EventDetails]:
+    """One of the buyer's own tickets (anyone else's: 404, so ids can't be probed)."""
+    ticket = await db.scalar(
+        select(Ticket).where(Ticket.id == ticket_id, Ticket.user_id == user_id)
+    )
+    events = await inventory.event_details(db, {ticket.event_id}) if ticket else {}
+    if ticket is None or ticket.event_id not in events:
+        raise NotFoundError(TICKET_NOT_FOUND)
+    return ticket, events[ticket.event_id]

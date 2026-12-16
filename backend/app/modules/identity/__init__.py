@@ -8,6 +8,7 @@ module's models or query its tables directly (D-003).
 `User` is exported for type annotations only (read its attributes; don't query its table).
 """
 
+from app.modules.identity.contacts import Contact, contact_for
 from app.modules.identity.dependencies import (
     CurrentUser,
     OptionalUser,
@@ -18,10 +19,12 @@ from app.modules.identity.dependencies import (
 from app.modules.identity.models import Role, User
 
 __all__ = [
+    "Contact",
     "CurrentUser",
     "OptionalUser",
     "Role",
     "User",
+    "contact_for",
     "current_user",
     "optional_user",
     "require_role",

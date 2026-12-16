@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 6** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode). Last updated 2026-12-16.
+Status: **Milestone 7** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset). Last updated 2026-12-16.
 
 ## Tech stack
 
@@ -17,8 +17,8 @@ Status: **Milestone 6** (accounts and roles; organiser events, tiers, promo code
 | Database | PostgreSQL (source of truth for inventory, holds and orders; row locks prevent overselling) |
 | Queue / rate limiting | Redis (ARQ job queue, rate limiting; later a "fast gate" counter in front of checkout, D-014) |
 | Payments | Razorpay Orders API + Standard Checkout + webhooks + Refunds API, test mode only, called with async httpx (D-045) |
-| Email | Resend + Jinja2 templates |
-| QR tokens | PyJWT-signed payloads |
+| Email | An outbox table sent by the ARQ worker through Resend (httpx), or written to `outbox/` files in development; Jinja2 templates; QR PNGs with segno (D-050) |
+| QR tokens | Ed25519 signatures (`cryptography`), `PV1.` + base64url (D-049); drawn in the browser with `uqr` |
 | Testing | pytest (backend), Vitest (frontend), Playwright (end-to-end), k6 (load) |
 | CI | GitHub Actions |
 | Local dev | Docker Compose (Postgres, Redis); code lives inside WSL2, not OneDrive |
@@ -45,12 +45,12 @@ One FastAPI app split into modules. Modules call each other only through public 
 
 | Module | Owns |
 |---|---|
-| `identity` | Users, sessions, roles, Google sign-in, staff invites |
+| `identity` | Users, sessions, roles, Google sign-in, email verification and password reset links; staff invites later |
 | `events` | Events, ticket tiers, promo codes, publishing |
 | `booking` | Holds (= pending orders), orders, promo usage, and the settlement functions payments uses (seat reservation and order changes share one transaction) |
 | `payments` | Razorpay orders, payments, the webhook, verification, reconciliation and refunds (D-041 to D-046) |
-| `tickets` | Ticket issuing, signed QR codes, check-in |
-| `notify` | Emails (sent from the worker) |
+| `tickets` | Tickets (one per paid seat), signed QR tokens, voiding; check-in in Milestone 8 (D-048, D-049) |
+| `notify` | The email outbox: queued in the business transaction, sent by the worker with retries (D-050, D-051) |
 
 ## Identity module (Milestone 2)
 
@@ -60,8 +60,17 @@ Tables (D-019 conventions: UUIDv7 keys, timestamptz in UTC):
 - `users`: email (unique, lower-case, CHECK), `password_hash` (null for Google-only users), name, role (`buyer`/`organiser`/`admin`, varchar + CHECK), `organiser_name`, `email_verified_at`, `is_active`, timestamps.
 - `oauth_accounts`: user_id (FK, cascade), provider, `provider_account_id`; unique (provider, provider_account_id).
 - `sessions`: user_id (FK, cascade), `token_hash` (SHA-256, unique), `expires_at` (14 days), `last_seen_at`, `user_agent`, `ip`.
+- `auth_tokens` (Milestone 7): user_id (FK, cascade), purpose (`verify_email`/`password_reset`), `token_hash` (SHA-256, unique), expires_at (24 hours / 1 hour), used_at, created_at.
 
-Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/providers`, `GET /api/auth/google/login`, `GET /api/auth/google/callback`, `POST /api/me/organiser`.
+Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/providers`, `GET /api/auth/google/login`, `GET /api/auth/google/callback`, `POST /api/me/organiser`, and (Milestone 7) `POST /api/auth/verify-email`, `POST /api/auth/verify-email/resend`, `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm`.
+
+- **Verify and reset links (D-051, D-052):**
+  - Sign-up with a password queues a `verify_email` notification in the same transaction. The link is `FRONTEND_URL/verify-email?token=…`, and the page POSTs the token.
+  - A token is used by one conditional `UPDATE … WHERE used_at IS NULL AND expires_at > now() RETURNING`, so it works exactly once.
+  - Resending: 3 an hour per user.
+  - "Forgot password?" always answers 202 with the same message. Over 10 an hour per IP gives 429; over 3 an hour per email sends nothing, silently.
+  - Reset sets the password, retires other reset links, deletes every session but the requester's own, and marks the email verified.
+  - `contact_for(db, user_id)` (`identity/contacts.py`) gives notify the address to email.
 
 - **Login flow:** check the Redis failure counter for (email, IP) (5 per 15 minutes, D-022), then verify the argon2id hash (always run, even for unknown emails, so timing reveals nothing). On success insert a `sessions` row with the token's hash and set the `pravesh_session` cookie (httpOnly, SameSite=Lax, Secure outside development). Each request: hash the cookie, look up an unexpired session of an active user, and touch `last_seen_at` at most hourly. Logout deletes the row. An ARQ cron job deletes expired sessions daily (03:00 UTC).
 - **CSRF:** `OriginCheckMiddleware` (`app/core/origin_check.py`) rejects any non-GET/HEAD/OPTIONS request whose `Origin` is missing or not in `CORS_ORIGINS`. The Razorpay webhook (`/api/payments/webhook`) is exempt by path; it is checked by its signature.
@@ -120,7 +129,11 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
   - **Hold** (`?order=<id>`): a countdown worked out by the server's clock (`server_now` gives the device offset). It shows mm:ss and turns orange in the last 2 minutes. Below it: the locked totals, "Pay ₹X" and "Cancel and release seats". At 00:00 the page asks the server again until the order says expired, then offers "Try again".
   - **Pay** (Milestone 6): `POST /api/orders/{id}/pay`, then `checkout.js` is loaded once (`lib/razorpay.ts`) and Checkout opens with the server's options (Marquee Gold theme, timeout = hold seconds left). On success the page sends Checkout's three fields to `/api/payments/verify` and asks for the order every 2 seconds (up to 60 seconds, then "Still confirming" with "Check again"). Closing Checkout or a failed payment keeps the hold and lets the buyer pay again. If the hold ends during payment, the page explains that money taken is confirmed or refunded automatically. Missing server keys show "Payments aren't set up yet".
   - **Paid:** the "You're in!" confirmation (the one celebratory entrance, DESIGN.md Motion), the order summary and "Your tickets will appear here soon". `refund_pending` and `refunded` orders explain the refund.
-- `/account` lists "Your orders" (newest first); paid and refunded orders link to their order page.
+- `/account` lists "Your orders" (newest first); paid and refunded orders link to their order page. While the email isn't verified, a "Verify your email" notice offers "Send a new link".
+- `/tickets` (login): My tickets, one ticket-stub card per event (upcoming first, then "Past events"), with a row per ticket (tier, code, status).
+- `/tickets/:id` (login): the ticket for the door: the event, a large QR drawn in the browser on a white panel, the short code, the status (void tickets show why and no QR), and a brightness tip.
+- `/forgot-password`, `/reset-password?token=` and `/verify-email?token=`: the auth email pages. "Forgot password?" is linked from `/login`.
+- The buyer header shows "My tickets" and "Account" when logged in. The confirmation screen links to `/tickets`.
 - A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
 
 ## Booking module (Milestone 5)
@@ -169,6 +182,41 @@ Settings: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`
 
 Worker: `reconcile_payments` runs every 2 minutes, and `refund_payment` is queued with job id `refund:<payment id>`.
 
+## Tickets module (Milestone 7)
+
+Everything lives in `backend/app/modules/tickets/` (`models`, `codes`, `signing`, `service`, `schemas`, `router`, `cli`). It reads events only through `events.inventory` (`event_details`). It never reads booking's tables: payments passes it a `PaidOrder`.
+
+Table (D-048, D-052): `tickets` has order_id, order_item_id, seat_number, event_id, tier_id (SET NULL), tier_name (a snapshot), user_id, code (8 Crockford base32 characters, unique, CHECK), status (`valid`/`used`/`void`), issued_at, checked_in_at, checked_in_by (Milestone 8), voided_at, void_reason, and timestamps. Unique (order_item_id, seat_number).
+
+- **Issuing:** `issue_for_order` runs inside `apply_payment`'s transaction, right after the order becomes paid. It inserts one row per missing seat with `ON CONFLICT DO NOTHING`, then queues the `ticket_confirmation` email with the tokens and the order summary. A repeat confirmation adds nothing.
+- **Voiding:** the events cancel hook voids an event's tickets (`event_cancelled`), and the refund job voids an order's tickets when the order becomes refunded (`refunded`). Both happen in the caller's transaction.
+- **QR token (D-049):**
+  - `signing.sign_token` produces `PV1.` + base64url(version 1 | key id | ticket id | event id | Ed25519 signature).
+  - `read_token` checks the format, the key id, the signature and, optionally, the event.
+  - The key comes from `TICKET_SIGNING_KEY` and `TICKET_KEY_ID`. In development, if the key is unset, one is generated into `.ticket-signing-key` (git-ignored). Outside development, a missing key is an error. `make ticket-key` prints a new one.
+- **Endpoints:**
+  - `GET /api/me/tickets`: grouped by event; upcoming first by start, then past, most recent first.
+  - `GET /api/me/tickets/{id}`: own tickets only, with `qr` (null when void).
+  - `GET /api/tickets/public-keys`: public, `{key_id, algorithm: Ed25519, public_key}`.
+
+## Notify module (Milestone 7)
+
+Everything lives in `backend/app/modules/notify/` (`models`, `senders`, `render`, `service`, `jobs`, `templates/`).
+
+Table (D-050, D-052): `notifications` has kind, user_id (FK, cascade), ref_id, payload (JSONB: the template's data), status (`pending`/`sent`/`failed`), attempts, last_error, next_attempt_at, sent_at, created_at. Unique (kind, ref_id). A partial index on next_attempt_at covers pending rows.
+
+- **Queueing:** `notify.queue(db, kind, user_id=, ref_id=, payload=)` inside the business transaction (an insert with `ON CONFLICT DO NOTHING`). After the commit, `notify.send_soon(db)` queues the ARQ job `deliver_notification` (job id `notify:<id>`). Rows from a rolled-back transaction are never handed over.
+- **Sending:**
+  - `deliver` (the job) and `deliver_due` (a cron every 30 seconds) both lock a pending row with `FOR UPDATE SKIP LOCKED` and hold the lock while sending. The first one sends; the other skips it.
+  - Failures retry after 30 seconds, 2 minutes, 10 minutes and 30 minutes, then the row is marked `failed`. Permanent errors fail at once.
+  - Verify and reset links are wiped from the payload once sent or failed.
+- **Senders:**
+  - `ResendSender` posts to `https://api.resend.com/emails` with a Bearer key, a User-Agent, `Idempotency-Key: notification-<id>` and inline QR attachments (`content_id`).
+  - `OutboxFileSender` writes `outbox/<time>-<kind>-<id>.html` (images inlined as data URLs) and a `.txt` copy. It is used when `RESEND_API_KEY` is empty.
+- **Templates:** Jinja2 with autoescape on for HTML and StrictUndefined, plus a plain-text twin, for the ticket confirmation, refund notice, verify email and password reset. QR PNGs are made with segno; amounts use ₹ with Indian grouping.
+
+Settings: `RESEND_API_KEY`, `EMAIL_FROM` (default `Pravesh <onboarding@resend.dev>`), `EMAIL_OUTBOX_DIR`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`, `TICKET_KEY_FILE`.
+
 ## Key flows
 
 - **Hold (D-014, D-016, D-035, D-036; `booking/service.create_hold`):**
@@ -194,8 +242,8 @@ Worker: `reconcile_payments` runs every 2 minutes, and `refund_payment` is queue
   6. A pending hold becomes `paid`: `paid_at` is set, `sold_count += q` per tier (reserved already counts them), and the promo use is kept.
   7. An order that expired or was cancelled goes to the late-payment flow below. An order that is already paid means this is an extra payment: refund it.
 
-  Refunds are queued **after** the commit. Ticket creation and email follow in Milestone 7.
-- **Late payments (D-015, D-044):** if the event is still published, the seats are taken again with the same conditional updates as a hold, all tiers or none (savepoint), and the order becomes paid. Otherwise the order becomes `refund_pending`, and the `refund_payment` job refunds in full (Razorpay's idempotency header makes a retry safe) and marks the payment and the order `refunded`. The cron re-queues refunds whose job was lost. The refund email is a TODO for Milestone 7.
+  Becoming paid (step 6, or a late payment that retakes its seats) also issues the tickets and queues the confirmation email, in the same transaction. Deciding a refund queues the refund notice. Refund jobs and email jobs are queued **after** the commit.
+- **Late payments (D-015, D-044):** if the event is still published, the seats are taken again with the same conditional updates as a hold, all tiers or none (savepoint), and the order becomes paid. Otherwise the order becomes `refund_pending`, and the `refund_payment` job refunds in full (Razorpay's idempotency header makes a retry safe) and marks the payment and the order `refunded`. The cron re-queues refunds whose job was lost. The refund notice email is queued with the refund decision.
 - **Releasing seats (D-035):** the counters change only through conditional updates, so an expired hold keeps its seats until it is released. Releases happen in four places:
   - the ARQ cron `release_expired_holds`, every 30 seconds;
   - inline before reserving (for that event);
@@ -205,7 +253,7 @@ Worker: `reconcile_payments` runs every 2 minutes, and `refund_payment` is queue
   Every path locks pending orders `FOR UPDATE`, re-checks `status = 'pending_payment'`, adds up the seats per tier, applies the decrements in tier id order (and then the promo uses), and marks the orders `expired` or `cancelled`. A hold is therefore released exactly once, even when the cron and a checkout race.
 - **States:** a pending order is the hold (D-036). Order: `pending_payment` (held), `paid`, `expired`, `cancelled`, `refund_pending`, `refunded`. Payment: `created`, `authorized`, `captured`, `failed`, `refunded`.
 - **Later fast gate (Milestone 10):** an atomic per-tier counter in Redis rejects sold-out requests before they reach Postgres. Postgres stays the source of truth; before/after measured with k6.
-- **Check-in:** scan the QR, verify the signature, then a single locked update marks the ticket as used, so a duplicate scan is rejected.
+- **Check-in (Milestone 8):** scan the QR, verify the signature (`tickets.signing.read_token` with the expected event), then a single locked update marks the ticket as used, so a duplicate scan is rejected. The short code is the fallback (`codes.normalise`).
 
 ## Repository layout
 
@@ -216,10 +264,12 @@ backend/            uv project (Python 3.14)
                     redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware),
                     errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
   app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
-  app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5), payments (Milestone 6); tickets, notify (empty for now)
+  app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5), payments (Milestone 6), tickets and notify (Milestone 7)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup, hold release every 30s,
-                    payment reconcile every 2 minutes, refund jobs)
+                    payment reconcile every 2 minutes, refund jobs, email delivery jobs and the 30-second
+                    email cron)
+  app/core/queue.py one shared ARQ pool for queueing jobs from the API
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
                     database and Redis DB 15 (conftest.py creates and migrates it)
@@ -228,10 +278,12 @@ frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, Tan
   vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), Vitest config
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
 media/              uploaded files in development (git-ignored; LocalStorage, served at /media)
+outbox/             development emails, .html and .txt (git-ignored; OutboxFileSender)
+.ticket-signing-key the development QR signing key (git-ignored; generated on first use)
 ```
 
 Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRONTEND_PORT`), Postgres 5432, Redis 6379 (all bound to localhost).
 
 ## To be designed next
 
-QR tickets and email (Milestone 7): issue tickets when an order becomes paid, signed QR codes, the confirmation and refund emails (the refund TODO in `payments/service.refund`), plus email verification and password reset (D-024).
+The check-in scanner PWA (Milestone 8): staff scan a ticket's QR (or type its code) on a phone. The signature is checked with the public key, then one locked update marks the ticket used; duplicate, void and wrong-event tickets are refused (`checked_in_by` is already on the table).

@@ -17,7 +17,11 @@
    - a payment seen before as captured changes nothing, so the second and third paths are
      harmless repeats.
 
-Slow work (refunds) happens in ARQ jobs after the commit, never inside a webhook request.
+Becoming paid issues the tickets and queues the confirmation email in the same transaction
+(Milestone 7, D-048, D-050); deciding a refund queues the refund notice.
+
+Slow work (refunds, emails) happens in ARQ jobs after the commit, never inside a webhook
+request.
 """
 
 import json
@@ -35,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import BadRequestError, ConflictError, NotFoundError, UpstreamError
+from app.modules import notify, tickets
 from app.modules.booking import settlement
 from app.modules.booking.settlement import OrderStatus
 from app.modules.events import inventory
@@ -98,6 +103,48 @@ def _mismatch(order: settlement.Order, p: RazorpayPayment) -> str | None:
     return None
 
 
+def paid_order(order: settlement.Order) -> tickets.PaidOrder:
+    """What the tickets module needs to know about a paid order."""
+    return tickets.PaidOrder(
+        order_id=order.id,
+        event_id=order.event_id,
+        user_id=order.user_id,
+        subtotal_paise=order.subtotal_paise,
+        discount_paise=order.discount_paise,
+        total_paise=order.total_paise,
+        promo_code=order.promo_code,
+        items=tuple(
+            tickets.PaidItem(
+                order_item_id=item.id,
+                tier_id=item.tier_id,
+                tier_name=item.tier_name,
+                quantity=item.quantity,
+                unit_price_paise=item.unit_price_paise,
+            )
+            for item in order.items
+        ),
+    )
+
+
+async def _queue_refund_notice(
+    db: AsyncSession, order: settlement.Order, payment: Payment, reason: str
+) -> None:
+    """The refund email (D-051), queued with the refund decision."""
+    brief = (await inventory.event_briefs(db, {order.event_id})).get(order.event_id)
+    await notify.queue(
+        db,
+        notify.NotificationKind.REFUND_NOTICE,
+        user_id=order.user_id,
+        ref_id=payment.id,
+        payload={
+            "event_title": brief.title if brief else "your event",
+            "amount_paise": payment.amount_paise,
+            "order_ref": str(order.id).split("-")[-1][-8:].upper(),
+            "reason": reason,
+        },
+    )
+
+
 async def apply_payment(db: AsyncSession, p: RazorpayPayment, *, now: datetime) -> Applied:
     """Record a Razorpay payment and, if it is captured and correct, settle its order.
     Runs in the caller's transaction; the caller commits (and then queues any refund).
@@ -159,23 +206,33 @@ async def apply_payment(db: AsyncSession, p: RazorpayPayment, *, now: datetime) 
 
     if order.status == OrderStatus.PENDING_PAYMENT:
         await settlement.mark_paid(db, order, now)
+        await tickets.issue_for_order(db, paid_order(order))
         logger.info("order %s paid (payment %s)", order.id, p.id)
         return Applied(Outcome.PAID)
 
     if order.status in (OrderStatus.EXPIRED, OrderStatus.CANCELLED):
         if await settlement.retake_and_mark_paid(db, locked, now):
+            await tickets.issue_for_order(db, paid_order(order))
             logger.info("late payment %s: order %s paid, seats taken again", p.id, order.id)
             return Applied(Outcome.PAID)
         await settlement.mark_refund_pending(db, order)
-        logger.info("late payment %s: seats gone, refunding order %s", p.id, order.id)
+        reason = (
+            "seats_gone"
+            if locked.event_status == inventory.EventStatus.PUBLISHED
+            else "event_cancelled"
+        )
+        logger.info("late payment %s: %s, refunding order %s", p.id, reason, order.id)
     else:
-        # Paid already (or being refunded) by another payment: this one is extra.
+        # Paid already (or being refunded) by another payment: this one is extra. The
+        # order (and its tickets) stay as they are.
+        reason = "extra_payment"
         logger.warning(
             "extra payment %s for order %s (%s): refunding", p.id, order.id, order.status
         )
 
     row.refund_requested_at = now
     await db.flush()
+    await _queue_refund_notice(db, order, row, reason)
     return Applied(Outcome.REFUND, refund_payment_id=row.id)
 
 
@@ -196,7 +253,8 @@ async def enqueue_refund(payment_id: uuid.UUID) -> None:
         logger.exception("couldn't queue the refund of payment %s; the cron will retry", payment_id)
 
 
-async def _after_commit(applied: Applied | None) -> None:
+async def _after_commit(db: AsyncSession, applied: Applied | None) -> None:
+    await notify.send_soon(db)
     if applied is not None and applied.refund_payment_id is not None:
         await enqueue_refund(applied.refund_payment_id)
 
@@ -220,6 +278,8 @@ async def refund(db: AsyncSession, payment_id: uuid.UUID) -> bool:
 
     # Lock order: the order row, then its payment (as apply_payment does).
     order_changed = await settlement.mark_refunded(db, order_id)
+    if order_changed:  # a refunded order's tickets are never valid (D-048)
+        await tickets.void_order_tickets(db, order_id, reason=tickets.VoidReason.REFUNDED)
     await db.execute(
         update(Payment)
         .where(Payment.id == payment_id, Payment.refunded_at.is_(None))
@@ -233,7 +293,6 @@ async def refund(db: AsyncSession, payment_id: uuid.UUID) -> bool:
         order_id,
         order_changed,
     )
-    # TODO(Milestone 7): email the buyer that their money is on its way back (D-015).
     return True
 
 
@@ -280,7 +339,7 @@ async def handle_webhook(
         update(WebhookEvent).where(WebhookEvent.event_id == inserted).values(processed_at=now)
     )
     await db.commit()
-    await _after_commit(applied)
+    await _after_commit(db, applied)
     return applied.outcome if applied else Outcome.IGNORED
 
 
@@ -310,7 +369,7 @@ async def verify(
         raise BadRequestError(COULD_NOT_VERIFY)
     applied = await apply_payment(db, payment, now=now)
     await db.commit()
-    await _after_commit(applied)
+    await _after_commit(db, applied)
 
     status = await db.scalar(select(settlement.Order.status).where(settlement.Order.id == order_id))
     await db.commit()
@@ -344,7 +403,7 @@ async def reconcile(db: AsyncSession, *, now: datetime) -> int:
                 continue
             applied = await apply_payment(db, payment, now=now)
             await db.commit()
-            await _after_commit(applied)
+            await _after_commit(db, applied)
             if applied.outcome == Outcome.PAID:
                 confirmed += 1
 

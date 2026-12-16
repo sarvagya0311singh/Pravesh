@@ -3,11 +3,20 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.identity.models import OAuthAccount, Role, Session, User
+from app.core.config import get_settings
+from app.modules import notify
+from app.modules.identity.models import (
+    AuthToken,
+    OAuthAccount,
+    Role,
+    Session,
+    TokenPurpose,
+    User,
+)
 from app.modules.identity.security import (
     hash_password_async,
     hash_token,
@@ -16,12 +25,22 @@ from app.modules.identity.security import (
 )
 
 SESSION_LIFETIME = timedelta(days=14)
+VERIFY_LINK_LIFETIME = timedelta(hours=24)  # D-051
+RESET_LINK_LIFETIME = timedelta(hours=1)  # D-051
 LAST_SEEN_INTERVAL = timedelta(hours=1)
 GOOGLE = "google"
 
 
 class EmailTakenError(Exception):
     """An account with this email already exists."""
+
+
+class InvalidLinkError(Exception):
+    """A verify or reset link that is unknown, expired, already used or for another purpose."""
+
+
+class AlreadyVerifiedError(Exception):
+    """The email address is verified already."""
 
 
 class GoogleSignInError(Exception):
@@ -55,6 +74,10 @@ async def register(db: AsyncSession, *, name: str, email: str, password: str) ->
     )
     db.add(user)
     try:
+        await db.flush()
+        # The verify email is queued in the sign-up transaction (D-050); the caller starts
+        # sending it after the commit (notify.send_soon).
+        await _queue_link_email(db, user, TokenPurpose.VERIFY_EMAIL)
         await db.commit()
     except IntegrityError as exc:  # two sign-ups with the same email at the same moment
         await db.rollback()
@@ -129,6 +152,119 @@ async def create_or_promote_admin(
     await db.commit()
     await db.refresh(user)
     return user, True
+
+
+# --- Email verification and password reset (D-024, D-051) ---------------------------------
+
+_LINKS = {
+    TokenPurpose.VERIFY_EMAIL: (
+        "verify-email",
+        VERIFY_LINK_LIFETIME,
+        notify.NotificationKind.VERIFY_EMAIL,
+    ),
+    TokenPurpose.PASSWORD_RESET: (
+        "reset-password",
+        RESET_LINK_LIFETIME,
+        notify.NotificationKind.PASSWORD_RESET,
+    ),
+}
+
+
+async def _queue_link_email(db: AsyncSession, user: User, purpose: TokenPurpose) -> None:
+    """Make a one-time token (only its hash is stored) and queue the email carrying it, in
+    the caller's transaction."""
+    path, lifetime, kind = _LINKS[purpose]
+    token = new_session_token()  # 32 random bytes, URL-safe
+    now = utcnow()
+    row = AuthToken(
+        user_id=user.id,
+        purpose=purpose,
+        token_hash=hash_token(token),
+        created_at=now,
+        expires_at=now + lifetime,
+    )
+    db.add(row)
+    await db.flush()
+    link = f"{get_settings().frontend_url.rstrip('/')}/{path}?token={token}"
+    await notify.queue(
+        db, kind, user_id=user.id, ref_id=row.id, payload={"name": user.name, "link": link}
+    )
+
+
+async def _use_token(db: AsyncSession, token: str, purpose: TokenPurpose) -> User:
+    """Mark a link used, once: a single conditional UPDATE, so two clicks at the same moment
+    can't both succeed. Raises InvalidLinkError."""
+    now = utcnow()
+    user_id = await db.scalar(
+        update(AuthToken)
+        .where(
+            AuthToken.token_hash == hash_token(token),
+            AuthToken.purpose == purpose,
+            AuthToken.used_at.is_(None),
+            AuthToken.expires_at > now,
+        )
+        .values(used_at=now)
+        .returning(AuthToken.user_id)
+    )
+    user = await db.get(User, user_id) if user_id is not None else None
+    if user is None or not user.is_active:
+        await db.rollback()
+        raise InvalidLinkError
+    return user
+
+
+async def resend_verification(db: AsyncSession, user: User) -> None:
+    if user.email_verified_at is not None:
+        raise AlreadyVerifiedError
+    await _queue_link_email(db, user, TokenPurpose.VERIFY_EMAIL)
+    await db.commit()
+
+
+async def verify_email(db: AsyncSession, token: str) -> User:
+    user = await _use_token(db, token, TokenPurpose.VERIFY_EMAIL)
+    if user.email_verified_at is None:
+        user.email_verified_at = utcnow()
+    await db.commit()
+    return user
+
+
+async def request_password_reset(db: AsyncSession, email: str) -> None:
+    """Queue a reset link if an active account has this email. Says nothing either way; the
+    caller answers the same in both cases."""
+    user = await get_user_by_email(db, email)
+    if user is None or not user.is_active:
+        return
+    await _queue_link_email(db, user, TokenPurpose.PASSWORD_RESET)
+    await db.commit()
+
+
+async def reset_password(
+    db: AsyncSession, token: str, password: str, *, keep_session: str | None = None
+) -> User:
+    """Set a new password from a reset link. Every other session of the user is logged out
+    (the one making the request, if it is theirs, stays), other unused reset links stop
+    working, and the email counts as verified (the link reached it)."""
+    password_hash = await hash_password_async(password)
+    user = await _use_token(db, token, TokenPurpose.PASSWORD_RESET)
+    now = utcnow()
+    user.password_hash = password_hash
+    if user.email_verified_at is None:
+        user.email_verified_at = now
+    await db.execute(
+        update(AuthToken)
+        .where(
+            AuthToken.user_id == user.id,
+            AuthToken.purpose == TokenPurpose.PASSWORD_RESET,
+            AuthToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    logout = delete(Session).where(Session.user_id == user.id)
+    if keep_session:
+        logout = logout.where(Session.token_hash != hash_token(keep_session))
+    await db.execute(logout)
+    await db.commit()
+    return user
 
 
 # --- Sessions ----------------------------------------------------------------------------
@@ -252,9 +388,11 @@ async def sign_in_with_google(db: AsyncSession, identity: GoogleIdentity) -> Use
 
 
 __all__ = [
+    "AlreadyVerifiedError",
     "EmailTakenError",
     "GoogleIdentity",
     "GoogleSignInError",
+    "InvalidLinkError",
     "authenticate",
     "become_organiser",
     "create_or_promote_admin",
@@ -262,7 +400,11 @@ __all__ = [
     "delete_expired_sessions",
     "delete_session",
     "register",
+    "request_password_reset",
+    "resend_verification",
+    "reset_password",
     "sign_in_with_google",
     "user_for_token",
     "utcnow",
+    "verify_email",
 ]

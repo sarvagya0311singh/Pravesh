@@ -60,3 +60,20 @@ class UserOut(BaseModel):
 
 class ProvidersOut(BaseModel):
     google: bool
+
+
+class TokenIn(BaseModel):
+    token: Annotated[str, Field(min_length=16, max_length=200)]
+
+
+class ForgotPasswordIn(BaseModel):
+    email: Email
+
+
+class ResetPasswordIn(BaseModel):
+    token: Annotated[str, Field(min_length=16, max_length=200)]
+    password: Annotated[str, Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)]
+
+
+class MessageOut(BaseModel):
+    message: str

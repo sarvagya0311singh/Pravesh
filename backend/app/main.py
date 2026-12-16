@@ -20,6 +20,7 @@ from app.modules.events.router import router as events_router
 from app.modules.identity.router import auth_router, me_router
 from app.modules.payments.router import WEBHOOK_PATH
 from app.modules.payments.router import router as payments_router
+from app.modules.tickets.router import router as tickets_router
 
 
 @asynccontextmanager
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(public_events_router)
     app.include_router(booking_router)
     app.include_router(payments_router)
+    app.include_router(tickets_router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

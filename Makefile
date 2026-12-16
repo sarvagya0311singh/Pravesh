@@ -8,7 +8,7 @@
 FRONTEND_PORT ?= $(or $(shell sed -n 's/^FRONTEND_PORT=//p' .env 2>/dev/null),5180)
 API_PORT ?= $(or $(shell sed -n 's/^API_PORT=//p' .env 2>/dev/null),8000)
 
-.PHONY: help up down migrate seed create-admin backend worker frontend install test test-backend test-frontend lint lint-backend lint-frontend
+.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend install test test-backend test-frontend lint lint-backend lint-frontend
 
 help:
 	@echo "make up        Start Postgres and Redis (docker compose)"
@@ -18,6 +18,7 @@ help:
 	@echo "make seed      Add demo events and a demo organiser (development only; prints the password)"
 	@echo "make create-admin EMAIL=you@example.com [ADMIN_NAME=\"Your Name\"]"
 	@echo "               Create an admin, or promote an existing user to admin"
+	@echo "make ticket-key Print a new QR ticket signing key for .env (TICKET_SIGNING_KEY, TICKET_KEY_ID)"
 	@echo "make backend   Run the API with auto-reload on http://localhost:$(API_PORT)"
 	@echo "make worker    Run the ARQ background worker"
 	@echo "make frontend  Run the Vite dev server on http://localhost:$(FRONTEND_PORT)"
@@ -43,6 +44,9 @@ seed:
 create-admin:
 	@test -n "$(EMAIL)" || (echo 'Usage: make create-admin EMAIL=you@example.com [ADMIN_NAME="Your Name"]'; exit 1)
 	cd backend && uv run python -m app.modules.identity.cli create-admin --email "$(EMAIL)" $(if $(ADMIN_NAME),--name "$(ADMIN_NAME)",)
+
+ticket-key:
+	@cd backend && uv run python -m app.modules.tickets.cli
 
 backend:
 	cd backend && uv run uvicorn app.main:app --reload --port $(API_PORT)

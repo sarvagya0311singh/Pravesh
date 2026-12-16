@@ -11,14 +11,14 @@ import hashlib
 import hmac
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 import respx
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 
@@ -45,36 +45,6 @@ KEY_SECRET = "test_key_secret"
 def soon(**delta: float) -> datetime:
     """The real clock moved forward (order rows carry the database's created_at)."""
     return datetime.now(UTC) + timedelta(**delta)
-
-
-@pytest.fixture
-def rzp() -> Iterator[respx.MockRouter]:
-    """A fake Razorpay. Any call without a matching route fails the test."""
-    with respx.mock(base_url=API, assert_all_called=False) as router:
-        yield router
-
-
-@pytest.fixture
-def refunds() -> Iterator[list[uuid.UUID]]:
-    """Captures refund jobs instead of sending them to Redis; tests run them by hand."""
-    queued: list[uuid.UUID] = []
-
-    async def fake_enqueue(payment_id: uuid.UUID) -> None:
-        queued.append(payment_id)
-
-    original = payments.enqueue_refund
-    payments.enqueue_refund = fake_enqueue
-    yield queued
-    payments.enqueue_refund = original
-
-
-@pytest.fixture
-async def server() -> AsyncIterator[AsyncClient]:
-    """A client like Razorpay's servers: no cookies and no Origin header."""
-    from app.main import app
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        yield c
 
 
 async def pending_order(

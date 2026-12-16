@@ -10,11 +10,13 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 import asyncpg
 import pytest
+import respx
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 
@@ -37,6 +39,13 @@ os.environ["STORAGE_BACKEND"] = "local"
 os.environ["RAZORPAY_KEY_ID"] = "rzp_test_PRAVESHTESTS"
 os.environ["RAZORPAY_KEY_SECRET"] = "test_key_secret"
 os.environ["RAZORPAY_WEBHOOK_SECRET"] = "whsec_test_only"
+# Emails never leave the machine in tests: no Resend key (a developer's real key in .env is
+# ignored) and the development outbox goes to a throwaway folder.
+os.environ["RESEND_API_KEY"] = ""
+os.environ["EMAIL_OUTBOX_DIR"] = tempfile.mkdtemp(prefix="pravesh-outbox-")
+# A fixed, test-only ticket signing key (D-049), so no key file is ever written by tests.
+os.environ["TICKET_SIGNING_KEY"] = "2osYCqKTmVN7PHG_eytN83QxJyStX4wxMUFA60Scu-8="
+os.environ["TICKET_KEY_ID"] = "1"
 get_settings.cache_clear()
 
 ORIGIN = get_settings().cors_origin_list[0]
@@ -51,6 +60,9 @@ TABLES = (
     "order_items",
     "payments",
     "webhook_events",
+    "tickets",
+    "notifications",
+    "auth_tokens",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -95,6 +107,21 @@ async def clean_state() -> AsyncIterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def deliveries(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    """Email delivery jobs are recorded here instead of going to Redis; tests that care run
+    `notify.service.deliver` themselves (as the worker would)."""
+    from app.modules.notify import service as notify_service
+
+    queued: list[uuid.UUID] = []
+
+    async def fake_enqueue(notification_id: uuid.UUID) -> None:
+        queued.append(notification_id)
+
+    monkeypatch.setattr(notify_service, "enqueue_delivery", fake_enqueue)
+    return queued
+
+
 PASSWORD = "correct horse battery"
 ClientFactory = Callable[[str], Awaitable[AsyncClient]]
 
@@ -135,3 +162,38 @@ async def make_client() -> AsyncIterator[ClientFactory]:
     yield make
     for c in clients:
         await c.aclose()
+
+
+# --- Shared by the payment and ticket tests ----------------------------------------------
+
+RAZORPAY_API = "https://api.razorpay.com/v1"
+
+
+@pytest.fixture
+def rzp() -> Iterator[respx.MockRouter]:
+    """A fake Razorpay. Any call without a matching route fails the test."""
+    with respx.mock(base_url=RAZORPAY_API, assert_all_called=False) as router:
+        yield router
+
+
+@pytest.fixture
+def refunds(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    """Captures refund jobs instead of sending them to Redis; tests run them by hand."""
+    from app.modules.payments import service as payments
+
+    queued: list[uuid.UUID] = []
+
+    async def fake_enqueue(payment_id: uuid.UUID) -> None:
+        queued.append(payment_id)
+
+    monkeypatch.setattr(payments, "enqueue_refund", fake_enqueue)
+    return queued
+
+
+@pytest.fixture
+async def server() -> AsyncIterator[AsyncClient]:
+    """A client like Razorpay's servers: no cookies and no Origin header."""
+    from app.main import app
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c

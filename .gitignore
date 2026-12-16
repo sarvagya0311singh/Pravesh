@@ -29,3 +29,7 @@ Thumbs.db
 
 # Uploaded files in development (D-028b)
 media/
+
+# Development emails (D-050) and the local ticket signing key (D-049)
+outbox/
+.ticket-signing-key

@@ -15,7 +15,9 @@ from app.modules.booking import models as booking_models  # noqa: F401
 # Import each module's models here as they are added, so autogenerate can see them.
 from app.modules.events import models as events_models  # noqa: F401
 from app.modules.identity import models as identity_models  # noqa: F401
+from app.modules.notify import models as notify_models  # noqa: F401
 from app.modules.payments import models as payments_models  # noqa: F401
+from app.modules.tickets import models as tickets_models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
