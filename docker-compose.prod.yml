@@ -1,0 +1,107 @@
+# Production on one server (D-066): Caddy (HTTPS) in front of the API, plus the worker,
+# Postgres, Redis and a nightly backup. Only Caddy publishes ports (80 and 443).
+#
+#   cp .env.production.example .env    # then fill it in (docs/DEPLOY.md)
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Data lives in named volumes: pgdata, redisdata, media (event covers), backups, caddy_data.
+name: pravesh-prod
+
+x-app: &app
+  build: ./backend
+  image: pravesh-api:latest
+  env_file: .env
+  environment:
+    APP_ENV: production
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-pravesh}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pravesh}
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_BACKEND: local
+    MEDIA_ROOT: /data/media
+  volumes:
+    - media:/data/media
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *app
+
+  worker:
+    <<: *app
+    command: ["arq", "app.worker.WorkerSettings"]
+    healthcheck:
+      disable: true
+
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pravesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pravesh}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  backup:
+    image: postgres:19-alpine
+    entrypoint: ["/bin/sh", "/usr/local/bin/pravesh-backup"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-pravesh}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-pravesh}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-21}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+    volumes:
+      - ./deploy/backup.sh:/usr/local/bin/pravesh-backup:ro
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  media:
+  backups:
+  caddy_data:
+  caddy_config:

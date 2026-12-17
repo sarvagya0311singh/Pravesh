@@ -76,7 +76,8 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
 
     if settings.storage_backend == "local":
-        # Development only: uploaded covers served from the git-ignored media/ folder.
+        # Uploaded covers from the media folder. In production Caddy serves /media itself,
+        # straight from the same volume (deploy/Caddyfile), so these requests never get here.
         settings.media_root.mkdir(parents=True, exist_ok=True)
         app.mount(MEDIA_URL_PREFIX, StaticFiles(directory=settings.media_root), name="media")
     return app

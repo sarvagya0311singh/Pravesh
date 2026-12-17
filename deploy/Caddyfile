@@ -1,0 +1,41 @@
+# Caddy: HTTPS for the API server (D-066, D-070). SITE_ADDRESS is the server's hostname,
+# e.g. 203-0-113-7.sslip.io; Caddy gets and renews its Let's Encrypt certificate itself.
+#
+# The frontend is on Vercel, which forwards /api/* and /media/* here. Vercel's addresses
+# aren't fixed, so the client address it passes on (X-Forwarded-For) is trusted from any
+# proxy; someone calling this server directly could fake it, which is why logins are also
+# limited per email (D-070).
+{
+	servers {
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	# Event covers, straight from the media volume (read-only).
+	handle_path /media/* {
+		root * /srv/media
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
