@@ -13,6 +13,8 @@ How a hold is made (create_hold), in plain steps:
    - take a promo use the same way,
    - price the order from the prices read by those same statements, and commit.
    No network calls happen inside it.
+   Before that transaction, the Redis fast gate (D-067, gate.py) may answer "sold out" on its
+   own; seats it let through are given back if the transaction doesn't commit.
 
 `now` is passed in everywhere (an injectable clock), so tests can move time.
 """
@@ -37,6 +39,7 @@ from app.core.errors import (
     NotFoundError,
     RuleError,
 )
+from app.modules.booking import gate
 from app.modules.booking.models import MAX_TICKETS_PER_ORDER, Order, OrderItem, OrderStatus
 from app.modules.booking.schemas import CheckoutIn
 from app.modules.events import inventory
@@ -361,6 +364,15 @@ async def create_hold_result(
     # Seats from expired holds come back first, in their own committed transaction.
     await release_expired(db, now=now, event_id=event.id)
 
+    # The fast gate: a sold-out answer from Redis spares the reservation transaction.
+    wanted: Counter[uuid.UUID] = Counter()
+    for tier, quantity in chosen:
+        wanted[tier.id] += quantity
+    passed = await gate.take(wanted)
+    if passed.state == gate.GateState.SOLD_OUT:
+        raise _sold_out(chosen, passed.left)
+
+    committed = False
     try:
         order = await _reserve(
             db,
@@ -374,6 +386,7 @@ async def create_hold_result(
             hold_minutes=minutes,
         )
         await db.commit()
+        committed = True
     except IntegrityError as exc:
         await db.rollback()
         # A twin request with the same key won the race: answer with its order.
@@ -389,6 +402,9 @@ async def create_hold_result(
     except DomainError:
         await db.rollback()
         raise
+    finally:
+        if not committed:  # Postgres said no (or the request failed): the gate gets them back
+            await gate.give_back(passed.taken)
 
     loaded = await load_order(db, order.id)
     assert loaded is not None

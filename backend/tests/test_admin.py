@@ -1,13 +1,18 @@
 """Minimal admin (Milestone 9, D-063): users (search, suspend, reactivate), all events, and
 the "needs attention" list."""
 
+import asyncio
 import uuid
 
+import pytest
 import respx
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.core.db import SessionLocal
+from app.core.errors import ConflictError
+from app.modules.identity import admin as identity_admin
+from app.modules.identity.models import User
 from app.modules.notify.models import Notification, NotificationStatus
 from app.modules.payments.models import Payment
 from tests.conftest import PASSWORD, ClientFactory
@@ -85,6 +90,69 @@ async def test_admins_cannot_suspend_themselves(make_client: ClientFactory) -> N
     assert resp.status_code == 409
     assert (await admin.get("/api/auth/me")).status_code == 200
     assert (await admin.post(f"/api/admin/users/{uuid.uuid4()}/suspend")).status_code == 404
+
+
+async def test_the_last_active_admin_can_never_be_suspended(make_client: ClientFactory) -> None:
+    first = await make_client("admin")
+    second = await make_client("admin")
+    first_id, second_id = await user_id_of(first), await user_id_of(second)
+
+    # The second admin is suspended while their own request (already past the login check)
+    # is about to suspend the first one: the first is now the last active admin.
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == second_id).values(is_active=False))
+        await db.commit()
+    async with SessionLocal() as db:
+        with pytest.raises(ConflictError, match="last active admin"):
+            await identity_admin.set_active(db, first_id, active=False, by=second_id)
+
+    async with SessionLocal() as db:
+        assert (await db.get(User, first_id)).is_active  # type: ignore[union-attr]
+
+
+async def test_two_admins_suspending_each_other_at_once_leave_one(
+    make_client: ClientFactory,
+) -> None:
+    """Admin B suspends admin A while A's own request, suspending B, is mid-way (it holds the
+    admins' row locks). B's request waits for it, then sees A is the last admin."""
+    first = await make_client("admin")
+    second = await make_client("admin")
+    first_id, second_id = await user_id_of(first), await user_id_of(second)
+
+    async def suspend(target: uuid.UUID, by: uuid.UUID) -> str:
+        async with SessionLocal() as db:
+            try:
+                await identity_admin.set_active(db, target, active=False, by=by)
+            except ConflictError:
+                return "refused"
+            return "suspended"
+
+    async with SessionLocal() as a_request:  # A's request, after its own check
+        await a_request.execute(
+            select(User.id).where(User.role == "admin", User.is_active.is_(True)).with_for_update()
+        )
+        b_request = asyncio.create_task(suspend(first_id, by=second_id))
+        await asyncio.sleep(0.3)
+        assert not b_request.done()  # waits on the admins' locks
+        await a_request.execute(update(User).where(User.id == second_id).values(is_active=False))
+        await a_request.commit()
+
+    assert await b_request == "refused"
+    async with SessionLocal() as db:
+        active = (
+            await db.scalars(select(User.id).where(User.role == "admin", User.is_active.is_(True)))
+        ).all()
+    assert active == [first_id]
+
+
+async def test_suspending_another_admin_is_fine_while_one_remains(
+    make_client: ClientFactory,
+) -> None:
+    first = await make_client("admin")
+    second = await make_client("admin")
+    resp = await first.post(f"/api/admin/users/{await user_id_of(second)}/suspend")
+    assert resp.status_code == 200
+    assert resp.json()["is_active"] is False
 
 
 async def test_admins_list_all_events_with_organiser_and_status(

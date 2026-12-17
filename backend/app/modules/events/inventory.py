@@ -18,7 +18,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.modules.events.hooks import after_event_cancelled, on_event_cancelled, run_cancel_hooks
+from app.modules.events.hooks import (
+    after_event_cancelled,
+    on_event_cancelled,
+    on_seats_released,
+    run_cancel_hooks,
+    run_seat_hooks,
+)
 from app.modules.events.models import Event, EventStatus, PromoCode, PromoKind, TicketTier
 from app.modules.events.public import SaleState, sale_state
 
@@ -221,6 +227,7 @@ async def release_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -
                 .where(TicketTier.id == tier_id)
                 .values(reserved_count=TicketTier.reserved_count - quantity)
             )
+    await run_seat_hooks(quantities)
 
 
 async def sell_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) -> None:
@@ -250,6 +257,18 @@ async def unsell_seats(db: AsyncSession, quantities: Mapping[uuid.UUID, int]) ->
                     reserved_count=TicketTier.reserved_count - quantity,
                 )
             )
+    await run_seat_hooks(quantities)
+
+
+async def gate_counts(db: AsyncSession, now: datetime) -> dict[uuid.UUID, int]:
+    """Seats left (quantity minus reserved) for every tier of a published event that hasn't
+    started: what booking's fast gate (D-067) resyncs its Redis counters to."""
+    rows = await db.execute(
+        select(TicketTier.id, TicketTier.quantity - TicketTier.reserved_count)
+        .join(Event, Event.id == TicketTier.event_id)
+        .where(Event.status == EventStatus.PUBLISHED, Event.starts_at > now)
+    )
+    return {tier_id: max(left, 0) for tier_id, left in rows}
 
 
 async def find_promo(db: AsyncSession, event_id: uuid.UUID, code: str) -> Promo | None:
@@ -333,8 +352,10 @@ __all__ = [
     "event_briefs",
     "event_details",
     "find_promo",
+    "gate_counts",
     "lock_for_booking",
     "on_event_cancelled",
+    "on_seats_released",
     "release_promo_uses",
     "release_seats",
     "remaining_seats",

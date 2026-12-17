@@ -406,8 +406,10 @@ def test_development_generates_a_local_key_once(
 
 
 def test_outside_development_a_missing_key_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Production already refuses to start without it (D-070, tests/test_config.py); the
+    # signing code itself also refuses outside development (here: the e2e test mode).
     monkeypatch.setenv("TICKET_SIGNING_KEY", "")
-    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_ENV", "test")
     get_settings.cache_clear()
     signing.reset_keys()
     try:

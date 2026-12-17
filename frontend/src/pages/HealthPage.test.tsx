@@ -33,3 +33,10 @@ test('shows something is down when the API reports 503', async () => {
   expect(await screen.findByText('Something is down')).toBeInTheDocument()
   expect(screen.getByText('Down')).toBeInTheDocument()
 })
+
+test('the public production answer (status only) still reads as up', async () => {
+  mockFetch(200, { status: 'ok' })
+  renderPage()
+  expect(await screen.findByText('All systems up')).toBeInTheDocument()
+  expect(screen.getAllByText('Unknown')).toHaveLength(2) // database and Redis aren't shown
+})

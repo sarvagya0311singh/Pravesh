@@ -30,6 +30,9 @@ me_router = APIRouter(prefix="/api/me", tags=["me"])
 # D-022 limits
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
+# D-070: failed logins for one email from any IP (an attacker with many IPs).
+LOGIN_MAX_FAILURES_PER_EMAIL = 20
+LOGIN_EMAIL_WINDOW_SECONDS = 60 * 60
 REGISTER_MAX_PER_IP = 10
 REGISTER_WINDOW_SECONDS = 60 * 60
 # D-051 limits
@@ -112,12 +115,20 @@ async def register(
 @auth_router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> UserOut:
     key = f"login:{_email_key(body.email)}:{_client_ip(request)}"
+    email_key = f"login-email:{_email_key(body.email)}"
     if await ratelimit.hits(key) >= LOGIN_MAX_FAILURES:
         raise _too_many(await ratelimit.retry_after(key), "Too many failed attempts.")
+    if await ratelimit.hits(email_key) >= LOGIN_MAX_FAILURES_PER_EMAIL:
+        raise _too_many(
+            await ratelimit.retry_after(email_key), "Too many failed attempts for this account."
+        )
     user = await service.authenticate(db, email=body.email, password=body.password)
     if user is None:
         await ratelimit.hit(key, LOGIN_WINDOW_SECONDS)
+        await ratelimit.hit(email_key, LOGIN_EMAIL_WINDOW_SECONDS)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, WRONG_LOGIN)
+    # Only this network's count is cleared: a correct password from one place doesn't hand
+    # an attacker elsewhere a fresh set of guesses (the per-email window just runs out).
     await ratelimit.reset(key)
     await _start_session(db, request, response, user)
     return UserOut.from_user(user)

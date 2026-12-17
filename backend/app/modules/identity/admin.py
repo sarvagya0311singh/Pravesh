@@ -14,6 +14,10 @@ from app.modules.identity.contacts import _like
 from app.modules.identity.models import Role, Session, User
 
 SEARCH_LIMIT = 50
+LAST_ADMIN = (
+    "This is the last active admin, so it can't be suspended. Make another admin first "
+    "(make create-admin)."
+)
 
 
 @dataclass(frozen=True)
@@ -52,9 +56,23 @@ async def set_active(
     db: AsyncSession, user_id: uuid.UUID, *, active: bool, by: uuid.UUID
 ) -> AdminUser:
     """Suspend (active=False) or reactivate an account. Suspending logs it out everywhere.
-    Admins can't suspend themselves (they'd lock the door behind them)."""
+    Admins can't suspend themselves (they'd lock the door behind them), and the last active
+    admin can never be suspended (D-065)."""
     if not active and user_id == by:
         raise ConflictError("You can't suspend your own account.")
+    if not active:
+        # Lock every active admin first (in id order), so two admins suspending each other
+        # at the same moment are decided one after the other (D-065).
+        admins = list(
+            await db.scalars(
+                select(User.id)
+                .where(User.role == Role.ADMIN, User.is_active.is_(True))
+                .order_by(User.id)
+                .with_for_update()
+            )
+        )
+        if admins == [user_id]:
+            raise ConflictError(LAST_ADMIN)
     user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
     if user is None:
         raise NotFoundError("User not found.")

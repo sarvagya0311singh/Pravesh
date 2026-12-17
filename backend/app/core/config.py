@@ -2,12 +2,17 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 # backend/app/core/config.py -> repo root is three levels up from `app/`
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+WEAK_PASSWORDS = frozenset({"pravesh", "postgres", "password", "secret", "admin"})
 
 
 class Settings(BaseSettings):
@@ -17,7 +22,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_env: str = "development"
+    # development (your machine), test (the end-to-end tests: turns on the fake Razorpay and
+    # the test-only routes, D-069) or production (strict checks below, D-070).
+    app_env: Literal["development", "test", "production"] = "development"
     app_name: str = "Pravesh"
 
     database_url: str = "postgresql+asyncpg://pravesh:pravesh@localhost:5432/pravesh"
@@ -44,6 +51,9 @@ class Settings(BaseSettings):
 
     # How long a seat hold lasts before its seats are released (D-036).
     hold_minutes: int = 10
+    # The Redis fast gate in front of seat reservation (D-067). Off = every checkout goes
+    # straight to Postgres (the load test measures both).
+    redis_gate_enabled: bool = True
     media_root: Path = REPO_ROOT / "media"
 
     # Razorpay, TEST MODE ONLY (D-045). Empty = payments aren't set up: the payment
@@ -78,6 +88,38 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _environment_rules(self) -> Settings:
+        """APP_ENV=production refuses to start with development defaults (D-070), and
+        APP_ENV=test (fake payments, test-only routes) refuses anything but a throwaway
+        database, so it can't be switched on against real data by mistake (D-069)."""
+        problems: list[str] = []
+        database = make_url(self.database_url)
+        if self.app_env == "production":
+            if not self.ticket_signing_key:
+                problems.append("TICKET_SIGNING_KEY is missing (make ticket-key).")
+            password = database.password or ""
+            if len(password) < 16 or password.lower() in WEAK_PASSWORDS or "change" in password:
+                problems.append(
+                    "The database password in DATABASE_URL is weak (16+ random characters)."
+                )
+            if not (self.razorpay_key_id and self.razorpay_key_secret):
+                problems.append("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET (test mode) are missing.")
+            if len(self.razorpay_webhook_secret) < 16 or "change" in self.razorpay_webhook_secret:
+                problems.append("RAZORPAY_WEBHOOK_SECRET is missing or weak (16+ characters).")
+            urls = [self.frontend_url, *self.cors_origin_list]
+            if self.google_enabled:
+                urls.append(self.google_redirect_url)
+            if any(not u.startswith("https://") for u in urls):
+                problems.append("FRONTEND_URL, CORS_ORIGINS and GOOGLE_REDIRECT_URL must be https.")
+        if self.app_env == "test" and not str(database.database).endswith(("_test", "_e2e")):
+            problems.append(
+                "APP_ENV=test only runs against a database whose name ends in _test or _e2e."
+            )
+        if problems:
+            raise ValueError(f"APP_ENV={self.app_env}: " + " ".join(problems))
+        return self
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -88,7 +130,9 @@ class Settings(BaseSettings):
 
     @property
     def cookie_secure(self) -> bool:
-        return self.session_cookie_secure or not self.is_development
+        """Always Secure in production; elsewhere only if asked (the end-to-end tests run
+        on plain http://localhost)."""
+        return self.session_cookie_secure or self.app_env == "production"
 
     @property
     def razorpay_enabled(self) -> bool:

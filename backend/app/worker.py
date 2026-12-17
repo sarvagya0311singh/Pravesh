@@ -7,7 +7,7 @@ from arq import cron
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
-from app.modules.booking.jobs import release_expired_holds
+from app.modules.booking.jobs import release_expired_holds, resync_gate
 from app.modules.identity.jobs import cleanup_expired_sessions
 from app.modules.notify.jobs import deliver_notification, send_pending_notifications
 from app.modules.payments.jobs import reconcile_payments, refund_payment
@@ -26,6 +26,7 @@ class WorkerSettings:
         noop,
         cleanup_expired_sessions,
         release_expired_holds,
+        resync_gate,
         reconcile_payments,
         refund_payment,
         deliver_notification,
@@ -37,6 +38,8 @@ class WorkerSettings:
         # Seat holds (D-035): every 30 seconds. Checkout also releases inline, so a late
         # worker never makes seats look sold out.
         cron(release_expired_holds, second={0, 30}, run_at_startup=True, unique=True),
+        # The Redis fast gate (D-067): every 30 seconds, counters are set from Postgres.
+        cron(resync_gate, second={5, 35}, run_at_startup=True, unique=True),
         # Payments (D-041): every 2 minutes, ask Razorpay about holds whose webhook may have
         # been missed (and re-queue lost refund jobs).
         cron(

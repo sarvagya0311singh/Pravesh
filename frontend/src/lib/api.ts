@@ -1,9 +1,10 @@
 export type PartStatus = 'ok' | 'error'
 
+/** In production the public answer is only `status`; the parts are shown to admins (D-070). */
 export interface Health {
   status: PartStatus
-  db: PartStatus
-  redis: PartStatus
+  db?: PartStatus
+  redis?: PartStatus
 }
 
 /** Thrown when the API itself cannot be reached (or did not answer like the API). */
@@ -110,7 +111,8 @@ export async function apiFetch<T>(
 function isHealth(value: unknown): value is Health {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
-  return ['status', 'db', 'redis'].every((k) => v[k] === 'ok' || v[k] === 'error')
+  const part = (k: string) => v[k] === 'ok' || v[k] === 'error'
+  return part('status') && ['db', 'redis'].every((k) => v[k] === undefined || part(k))
 }
 
 /**

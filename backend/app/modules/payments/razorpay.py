@@ -16,6 +16,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.errors import UnavailableError, UpstreamError
+from app.modules.payments import fake_razorpay
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,10 @@ async def _call(
     key_id, key_secret = _credentials()
     try:
         async with httpx.AsyncClient(
-            base_url=API_BASE, auth=(key_id, key_secret), timeout=TIMEOUT_SECONDS
+            base_url=API_BASE,
+            auth=(key_id, key_secret),
+            timeout=TIMEOUT_SECONDS,
+            transport=fake_razorpay.transport(),  # None (the real API) unless APP_ENV=test
         ) as client:
             resp = await client.request(method, path, json=json, headers=headers)
     except httpx.HTTPError as exc:

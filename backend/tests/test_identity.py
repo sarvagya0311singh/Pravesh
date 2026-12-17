@@ -302,6 +302,31 @@ async def test_successful_login_resets_failure_count(client: AsyncClient) -> Non
         assert (await client.post("/api/auth/login", json=bad)).status_code == 401
 
 
+async def test_login_is_also_limited_per_email_from_any_ip(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-070: 20 failures for one email in an hour, from many networks, lock that email."""
+    from app.modules.identity import router as identity_router
+
+    await register(client)
+    client.cookies.clear()
+    ips = iter(f"203.0.113.{n}" for n in range(1, 100))
+    monkeypatch.setattr(identity_router, "_client_ip", lambda request: next(ips))
+    bad = {"email": "asha@example.com", "password": "wrong password"}
+    for _ in range(20):  # 20 networks, one guess each: the per-IP limit never triggers
+        assert (await client.post("/api/auth/login", json=bad)).status_code == 401
+
+    blocked = await client.post("/api/auth/login", json=bad)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"] == (
+        "Too many failed attempts for this account. Try again in 60 minutes."
+    )
+    good = {"email": "asha@example.com", "password": PASSWORD}
+    assert (await client.post("/api/auth/login", json=good)).status_code == 429
+    other = {"email": "someone@example.com", "password": "wrong password"}
+    assert (await client.post("/api/auth/login", json=other)).status_code == 401
+
+
 async def test_register_is_rate_limited_per_ip(client: AsyncClient) -> None:
     for i in range(10):
         await register(client, f"user{i}@example.com")

@@ -15,6 +15,7 @@ from app.core.origin_check import OriginCheckMiddleware
 from app.core.redis import redis_client
 from app.core.storage import MEDIA_URL_PREFIX
 from app.modules.admin.router import router as admin_router
+from app.modules.booking import gate
 from app.modules.booking.router import router as booking_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.events.public_router import router as public_events_router
@@ -22,6 +23,7 @@ from app.modules.events.router import router as events_router
 from app.modules.events.staff_router import accept_router as staff_accept_router
 from app.modules.events.staff_router import router as staff_router
 from app.modules.identity.router import auth_router, me_router
+from app.modules.payments import fake_razorpay
 from app.modules.payments.router import WEBHOOK_PATH
 from app.modules.payments.router import router as payments_router
 from app.modules.tickets.checkin_router import router as checkin_router
@@ -32,6 +34,7 @@ from app.modules.tickets.router import router as tickets_router
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
     await redis_client.aclose()
+    await gate.close()
     await engine.dispose()
 
 
@@ -67,6 +70,9 @@ def create_app() -> FastAPI:
     app.include_router(checkin_router)
     app.include_router(dashboard_router)
     app.include_router(admin_router)
+    if settings.app_env == "test":
+        # End-to-end tests only (D-069): fake Razorpay Checkout. Never mounted otherwise.
+        app.include_router(fake_razorpay.router)
     install_error_handlers(app)
 
     if settings.storage_backend == "local":

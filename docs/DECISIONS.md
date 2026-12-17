@@ -597,3 +597,54 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - user search is a case-insensitive "contains" on email or name, with `%` and `_` escaped, at most 50 results;
     - "Needs attention" shows the newest 100 of each kind.
   - **Cancelling an event** now explains in its confirmation that everyone who paid is refunded in full and emailed. Refunds of a cancelled event never give seats or promo uses back (the event won't sell again).
+
+**D-065: Review of D-064, plus a last-admin guard** · 2026-12-17 · Accepted (planning chat)
+- Decision: D-064 (the Milestone 9 builder choices) is approved, with one guard added now: the last active admin can never be suspended (409 with a clear message).
+- Why: self-suspension was already refused, but two admins suspending each other at the same moment could otherwise leave no admin at all.
+
+**D-066: Production hosting** · 2026-12-17 · Accepted (planning chat)
+- Decision: supersedes the Neon and Upstash part of D-007 (the cost stays ₹0, or a small VPS).
+  - One Linux server (Oracle Cloud Always Free, or a small VPS) runs everything in Docker Compose: api, worker, postgres, redis and caddy (automatic HTTPS).
+  - The frontend is built and hosted on Vercel. Vercel's rewrites forward `/api/*` and `/media/*` to the server, so the session cookie stays first-party (D-020).
+  - The server's address can be a free `<ip>.sslip.io` hostname; Caddy gets its certificate.
+  - Covers are stored on a Docker volume on the server (the local storage backend), so no cloud storage is needed.
+  - A nightly `pg_dump` backup goes to a volume, keeping 7 days.
+- Why:
+  - Neon's free compute hours assume the database sleeps, but our 30-second crons keep it awake all month.
+  - Upstash's free command quota is far below what the ARQ worker's polling uses.
+
+**D-067: Redis fast gate** · 2026-12-17 · Accepted (planning chat)
+- Decision: implements D-014's "fast gate".
+  - A per-tier counter in Redis sits in front of the Postgres reservation. An atomic Lua script checks and decrements the tier's remaining count. If there aren't enough seats, the request is rejected as sold out without touching Postgres.
+  - If allowed, the normal Postgres transaction runs and stays the only source of truth. If Postgres rejects, or the request fails, the gate count is given back.
+  - Every release (expiry, cancel, refund, unsell) adds seats back to the gate.
+  - A job resyncs every gate counter from Postgres every 30 seconds to remove drift.
+  - If Redis is unavailable or a counter is missing, checkout simply goes straight to Postgres.
+  - Setting: `REDIS_GATE_ENABLED` (default true in production; configurable for the load test).
+- Why: the gate can never cause overselling, because Postgres decides. Its only risk is a brief false "sold out" after drift, which the resync fixes.
+
+**D-068: Load test method** · 2026-12-17 · Accepted (planning chat)
+- Decision:
+  - k6 runs from its official Docker image (no global install), against the local stack.
+  - A setup command creates one published event with one tier of 100 seats, and 500 buyer accounts with ready sessions. They are written directly by a dev-only CLI, so login rate limits don't interfere.
+  - k6 sends 500 hold requests at the same moment, each with its own session, Origin header and Idempotency-Key.
+  - Then every successful hold is confirmed as paid through the real confirm path (signed fake webhooks), and the database is checked.
+  - **Pass criteria:** exactly 100 holds succeed and 400 get sold out; reserved_count = sold_count = 100; exactly 100 paid orders and 100 valid tickets; no 5xx.
+  - It runs twice, with the gate off and on. Each run records p50/p95/p99 latency, requests per second, errors, and how many requests reached Postgres. The results go in the README.
+
+**D-069: End-to-end tests** · 2026-12-17 · Accepted (planning chat)
+- Decision: Playwright, against the built app and a real local stack:
+  - register → browse → open the event → select tickets → hold → payment → the ticket with its QR visible → the organiser scans the ticket code (manual entry) → "Already used" on the second scan;
+  - the payment step: Razorpay is replaced in the browser by a test double, and the server confirms through a signed fake webhook, via a test-only path enabled only when `APP_ENV=test`;
+  - plus: an organiser creates and publishes an event.
+
+  They run in CI on every push.
+
+**D-070: Hardening before going live** · 2026-12-17 · Accepted (planning chat)
+- Decision:
+  - `/api/health` returns only `{"status": "ok"}` publicly in production. The detailed checks are only for local requests or an admin.
+  - A second login limit per email alone (20 failed attempts per hour from any IP), alongside D-022's per email+IP limit.
+  - uvicorn runs with `--proxy-headers` and the trusted-proxy setting, so rate limits see real client IPs (D-025).
+  - `APP_ENV=production` forces Secure cookies and refuses to start without `TICKET_SIGNING_KEY`, real secrets, and test-mode Razorpay keys (D-045 stays).
+  - Security headers: HSTS and others from Caddy, and a Content-Security-Policy for the frontend (Vercel headers) that allows Razorpay Checkout and nothing unnecessary.
+  - CI also runs pip-audit and npm audit (failing on high severity), and Dependabot is configured for pip, npm and GitHub Actions (weekly).
