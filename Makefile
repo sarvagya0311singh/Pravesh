@@ -8,7 +8,7 @@
 FRONTEND_PORT ?= $(or $(shell sed -n 's/^FRONTEND_PORT=//p' .env 2>/dev/null),5180)
 API_PORT ?= $(or $(shell sed -n 's/^API_PORT=//p' .env 2>/dev/null),8000)
 
-.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend frontend-preview install test test-backend test-frontend lint lint-backend lint-frontend
+.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend frontend-preview install test test-backend test-frontend lint lint-backend lint-frontend loadtest e2e
 
 help:
 	@echo "make up        Start Postgres and Redis (docker compose)"
@@ -25,6 +25,9 @@ help:
 	@echo "make frontend-preview  Build, then serve the built app (installable scanner) on the same port"
 	@echo "make test      Run backend and frontend tests"
 	@echo "make lint      Run linters, formatters (check mode) and type checks"
+	@echo "make loadtest  k6 load test: 500 buyers for 100 seats, gate off then on (needs make up)"
+	@echo "make e2e       Playwright end-to-end tests in a real browser (needs make up)"
+	@echo "make e2e       Playwright end-to-end tests against the built app (needs make up)"
 
 up:
 	docker compose up -d --wait --quiet-pull
@@ -77,3 +80,13 @@ lint-backend:
 
 lint-frontend:
 	cd frontend && npm run lint && npm run format:check && npm run typecheck
+
+# The k6 load test (D-068): its own database and Redis db, k6 from Docker. Results are saved in
+# loadtest/results/ and a summary table is printed.
+loadtest:
+	./loadtest/run.sh
+
+# End-to-end tests (D-069): Playwright starts its own API (APP_ENV=test, database pravesh_e2e,
+# Redis db 13) and the built frontend, then drives Chromium through the main journey.
+e2e:
+	cd e2e && npm install --no-fund --no-audit && npx playwright install chromium && npx playwright test

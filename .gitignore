@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Python
 __pycache__/
@@ -33,3 +34,11 @@ media/
 # Development emails (D-050) and the local ticket signing key (D-049)
 outbox/
 .ticket-signing-key
+
+# Load test working files (session tokens of throwaway buyers, raw k6 output); results/ is kept
+loadtest/out/
+
+# Playwright output
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/

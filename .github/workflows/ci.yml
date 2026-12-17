@@ -53,6 +53,11 @@ jobs:
         run: uv run alembic upgrade head
       - name: Pytest
         run: uv run pytest
+      - name: Dependency audit (pip-audit)
+        # pip-audit has no severity levels: any known vulnerability fails the build.
+        run: |
+          uv export --format requirements-txt --no-hashes --no-emit-project -q > /tmp/requirements.txt
+          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt
 
   frontend:
     name: Frontend (eslint, prettier, tsc, vitest, build)
@@ -69,6 +74,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Dependency audit (npm, high and above)
+        run: npm audit --audit-level=high
       - name: ESLint
         run: npm run lint
       - name: Prettier check
@@ -79,3 +86,65 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: pravesh
+          POSTGRES_PASSWORD: pravesh
+          POSTGRES_DB: pravesh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pravesh -d pravesh"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # The e2e API swaps in its own database (pravesh_e2e) and Redis db (13).
+      DATABASE_URL: postgresql+asyncpg://pravesh:pravesh@localhost:5432/pravesh
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - name: Install backend
+        working-directory: backend
+        run: uv sync --locked
+      - name: Install frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run typecheck
+          npx playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: e2e
+        run: npx playwright test
+      - name: Upload the report when something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7

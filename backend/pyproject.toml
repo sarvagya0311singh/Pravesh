@@ -44,6 +44,11 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# Command-line tools (load test, throwaway databases): blocking file and process calls are fine.
+"app/loadtest.py" = ["ASYNC"]
+"app/devdb.py" = ["ASYNC"]
+
 [tool.mypy]
 python_version = "3.14"
 strict = true

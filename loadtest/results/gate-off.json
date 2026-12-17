@@ -1,0 +1,29 @@
+{
+  "gate": "off",
+  "passed": true,
+  "checks": {
+    "exactly 100 holds succeeded": true,
+    "exactly 400 got sold out": true,
+    "no 5xx and no failed connections": true,
+    "reserved_count = sold_count = 100": true,
+    "exactly 100 paid orders": true,
+    "exactly 100 valid tickets": true
+  },
+  "requests": 500,
+  "requests_per_second": 92.4,
+  "p50_ms": 3306.8,
+  "p95_ms": 5104.1,
+  "p99_ms": 5345.0,
+  "max_ms": 5411.4,
+  "holds_created": 100,
+  "sold_out": 400,
+  "other_4xx": 0,
+  "errors_5xx": 0,
+  "failed_connections": 0,
+  "reached_postgres": 500,
+  "reserved_count": 100,
+  "sold_count": 100,
+  "paid_orders": 100,
+  "valid_tickets": 100,
+  "ran_at": "2026-12-17T15:55:31+00:00"
+}

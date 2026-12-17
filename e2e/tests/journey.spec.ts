@@ -1,0 +1,148 @@
+/**
+ * The main journey (D-069), as one story that builds on itself:
+ * 1. an organiser signs up, switches on organiser mode, creates an event that starts in two
+ *    hours (so the door is already open), adds a tier and publishes it;
+ * 2. a buyer signs up, finds the event on Discover, picks two tickets, holds them, pays
+ *    (Razorpay Checkout is replaced in the browser by a test double; the server confirms the
+ *    payment through a signed webhook, as Razorpay would) and sees a ticket with its QR;
+ * 3. the organiser types that ticket's code into the scanner: Valid, then Already used.
+ */
+import { expect, test, type Browser, type Page } from '@playwright/test'
+
+import { fakeRazorpayCheckout } from './razorpay-double'
+
+test.describe.configure({ mode: 'serial' })
+
+const run = Date.now().toString(36)
+const PASSWORD = 'correct horse battery staple'
+const organiser = { name: 'Priya Shah', email: `priya-${run}@example.com` }
+const buyer = { name: 'Asha Rao', email: `asha-${run}@example.com` }
+const EVENT_TITLE = `Stand-up Night ${run}`
+
+let eventId = ''
+let ticketCode = ''
+let organiserPage: Page
+
+/** "YYYY-MM-DDTHH:MM" in Asia/Kolkata (the editor's default time zone), `hours` from now. */
+function istLocal(hours: number): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(Date.now() + hours * 3600_000))
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+async function signUp(page: Page, who: { name: string; email: string }) {
+  await page.goto('/register')
+  await page.getByLabel('Name', { exact: true }).fill(who.name)
+  await page.getByLabel('Email', { exact: true }).fill(who.email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).not.toHaveURL(/\/register/)
+}
+
+async function newPage(browser: Browser): Promise<Page> {
+  const context = await browser.newContext()
+  return context.newPage()
+}
+
+test('an organiser creates and publishes an event', async ({ browser }) => {
+  organiserPage = await newPage(browser)
+  const page = organiserPage
+  await signUp(page, organiser)
+
+  await page.goto('/account')
+  await page.getByLabel('Organiser name', { exact: true }).fill('Laugh Riot Live')
+  await page.getByRole('button', { name: 'Become an organiser' }).click()
+  await page.getByRole('link', { name: 'Open the organiser dashboard' }).click()
+  await expect(page).toHaveURL(/\/organiser$/)
+
+  await page.getByRole('link', { name: 'Create event' }).first().click()
+  await page.getByLabel('Title', { exact: true }).fill(EVENT_TITLE)
+  await page.getByLabel('Category', { exact: true }).selectOption('comedy')
+  await page.getByLabel('Capacity', { exact: true }).fill('200')
+  await page.getByLabel('Venue', { exact: true }).fill('The Habitat')
+  await page.getByLabel('City', { exact: true }).fill('Mumbai')
+  await page.getByLabel('Venue address', { exact: true }).fill('Khar West')
+  await page.getByLabel('Starts', { exact: true }).fill(istLocal(2))
+  await page.getByLabel('Ends', { exact: true }).fill(istLocal(4))
+  await page.getByRole('button', { name: 'Create draft' }).click()
+
+  await expect(page).toHaveURL(/\/organiser\/events\/[0-9a-f-]{36}$/)
+  eventId = page.url().split('/').pop() ?? ''
+
+  await page.getByRole('button', { name: 'Add a tier' }).click()
+  await page.getByLabel('Tier name', { exact: true }).fill('General')
+  await page.getByLabel('Price (₹)', { exact: true }).fill('499')
+  await page.getByLabel('Quantity', { exact: true }).fill('50')
+  await page.getByRole('button', { name: 'Add tier' }).click()
+  await expect(page.getByText('General').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Publish event' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Publish event' }).click()
+  await expect(page.getByText('Published').first()).toBeVisible()
+})
+
+test('a buyer finds the event, pays and gets a ticket with a QR code', async ({ browser }) => {
+  const page = await newPage(browser)
+  await fakeRazorpayCheckout(page)
+  await signUp(page, buyer)
+
+  await page.goto('/')
+  await page
+    .getByRole('link', { name: new RegExp(EVENT_TITLE) })
+    .first()
+    .click()
+  await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add General ticket' }).first().click()
+  await page.getByRole('button', { name: 'Add one more General ticket' }).first().click()
+  await page
+    .getByRole('button', { name: /Book 2 tickets/ })
+    .first()
+    .click()
+
+  await expect(page.getByText('Total for 2 tickets')).toBeVisible()
+  await page.getByRole('button', { name: 'Reserve tickets' }).click()
+  await expect(page).toHaveURL(/order=/)
+  await page.getByRole('button', { name: 'Pay ₹998' }).click()
+  await expect(page.getByText('You’re in!')).toBeVisible()
+
+  await page.goto('/tickets')
+  await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+  await page
+    .getByRole('link', { name: /General/ })
+    .first()
+    .click()
+  const qr = page.getByRole('img', { name: /QR code for ticket [0-9A-Z]{4}-[0-9A-Z]{4}/ })
+  await expect(qr).toBeVisible()
+  const label = (await qr.getAttribute('aria-label')) ?? ''
+  ticketCode = label.match(/[0-9A-Z]{4}-[0-9A-Z]{4}/)?.[0] ?? ''
+  expect(ticketCode).not.toBe('')
+})
+
+test('the organiser checks the ticket in once, and a second scan says Already used', async () => {
+  const page = organiserPage
+  await page.goto(`/scan/${eventId}`)
+
+  async function typeCode() {
+    const input = page.getByPlaceholder('XXXX-XXXX')
+    // "Type code" toggles the form; after a scan it may still be open.
+    if (!(await input.isVisible())) await page.getByRole('button', { name: 'Type code' }).click()
+    await input.fill(ticketCode)
+    await page.getByRole('button', { name: 'Check in' }).click()
+  }
+
+  await typeCode()
+  await expect(page.getByText('Valid')).toBeVisible()
+  await expect(page.getByText('Valid')).toBeHidden({ timeout: 10_000 })
+
+  await typeCode()
+  await expect(page.getByText('Already used')).toBeVisible()
+})
