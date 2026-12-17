@@ -648,3 +648,47 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - `APP_ENV=production` forces Secure cookies and refuses to start without `TICKET_SIGNING_KEY`, real secrets, and test-mode Razorpay keys (D-045 stays).
   - Security headers: HSTS and others from Caddy, and a Content-Security-Policy for the frontend (Vercel headers) that allows Razorpay Checkout and nothing unnecessary.
   - CI also runs pip-audit and npm audit (failing on high severity), and Dependabot is configured for pip, npm and GitHub Actions (weekly).
+
+**D-071: Milestone 10a builder choices** · 2026-12-17 · Proposed (builder, for the planning chat to review)
+- **Gate details (D-067):**
+  - Keys are `gate:tier:<id>`. Only the resync job creates them, from Postgres, for published events that haven't started, with a 120-second TTL. The job runs every 30 seconds (at :05 and :35) and when the worker starts.
+  - Giving seats back only adds to counters that exist, so a stray give-back can't invent a counter. A counter that is briefly too high only lets requests through to Postgres; one that is too low is fixed by the next resync.
+  - The gate runs after the inline release of expired holds, so seats freed by that release are already counted.
+  - Its own Redis client: 0.5-second socket timeouts and 2 seconds overall. An event-loop timer alone counted loop lag as "Redis is slow" under load.
+  - Seat releases reach the gate through a hook registered with events (`events/hooks.py`), so events doesn't import booking.
+- **APP_ENV:**
+  - `development`, `test` or `production`; anything else refuses to start.
+  - `test` is new. It requires a database name ending in `_test` or `_e2e`, and it is the only environment where the fake Razorpay and `/api/test/...` exist.
+  - The cookie is now forced Secure only in production (it was "outside development"), so the e2e stack can run on http://localhost.
+  - **Production startup rules:**
+    - a ticket key is required;
+    - the database password must be at least 16 characters, not on a short list of weak ones, and not contain "change";
+    - Razorpay test keys are required, plus a webhook secret of at least 16 characters;
+    - https is required for `FRONTEND_URL`, every CORS origin, and the Google redirect when Google is on.
+- **Health (D-070):**
+  - "local" means a loopback client and no `X-Forwarded-For` header, because behind Caddy every request comes from an internal address.
+  - Admins are recognised from the session cookie.
+  - In production, the public answer never says which part is down.
+- **Per-email login limit:** a successful login resets only the per-email+IP counter, not the per-email one. Otherwise an attacker who knows one password could keep resetting the limit.
+- **Proxies:**
+  - uvicorn runs with `--forwarded-allow-ips=*`, because port 8000 is only reachable from Caddy.
+  - Caddy trusts `X-Forwarded-For` from any address, because Vercel's egress addresses aren't published. Someone calling the server directly could therefore fake their IP for the per-IP limits; the per-email limit (D-070) still holds.
+- **Load test (D-068):**
+  - The database is `pravesh_loadtest` with Redis db 14. The API under test is the production image in a container on the development Docker network, with 4 workers, and k6 reaches it container to container: on Docker Desktop, port forwarding to the host dropped some of 500 simultaneous connections.
+  - "Reached Postgres" is the rise in `pg_stat_user_tables.n_tup_ins` for `orders`: every reservation transaction inserts its order first, and rolled-back inserts still count. The checker waits until the number has been stable for 12 seconds, because Postgres publishes these counters lazily.
+  - Requests per second = requests ÷ the slowest request's time (the burst's length).
+- **E2E (D-069):**
+  - The database is `pravesh_e2e` with Redis db 13, on ports 8190 (API) and 5190 (`vite preview` of the production build).
+  - Razorpay's HTTP API is replaced on the server by an httpx mock transport whose state is in Redis, so "Pay" creates a real-looking order without a network.
+  - The browser double answers `checkout.js` and calls `/api/test/razorpay/checkout`. That route records a captured payment, sends a correctly signed `payment.captured` webhook through the real handler, and returns the signed values Checkout would give, which then go through the real `/api/payments/verify`.
+  - One serial spec: organiser, then buyer, then scan.
+- **Audits:**
+  - pip-audit has no severity levels, so any known Python vulnerability fails CI.
+  - npm audit fails on high or above. Today the frontend has 4 moderate, build-time-only advisories (glob/minimatch through vite-plugin-pwa).
+  - Dependabot uses the `uv` ecosystem for the backend (it reads `uv.lock`), npm for `frontend/` and `e2e/`, and GitHub Actions.
+- **Deployment files (D-066):**
+  - The compose project is named `pravesh-prod`, so its volumes never mix with development's `pravesh` volumes.
+  - Caddy serves `/media` straight from the volume (read-only).
+  - Backups run daily at 21:00 UTC (02:30 IST) and keep the newest 7 files, not files under 7 days old, so a stopped server never deletes its last backups.
+  - `frontend/vercel.json` holds the server hostname as a placeholder that the deploy guide replaces, because Vercel rewrites can't read environment variables.
+- **The last-admin guard (D-065):** when suspending an admin, the active admins' rows are locked in id order, so two admins suspending each other at the same time can't both succeed.

@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 9** (accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-16.
+Status: **Milestone 10a** (the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-17.
 
 ## Tech stack
 
@@ -15,14 +15,14 @@ Status: **Milestone 9** (accounts and roles; organiser events, tiers, promo code
 | Auth | Server-side sessions in Postgres, httpOnly cookie (D-020), argon2id passwords (pwdlib), Google OpenID Connect (Authlib + joserfc), roles buyer/organiser/admin (D-021) |
 | Background jobs | ARQ worker (Redis-based) |
 | Database | PostgreSQL (source of truth for inventory, holds and orders; row locks prevent overselling) |
-| Queue / rate limiting | Redis (ARQ job queue, rate limiting; later a "fast gate" counter in front of checkout, D-014) |
+| Queue / rate limiting | Redis (ARQ job queue, rate limiting, and the fast gate counters in front of seat reservation, D-067) |
 | Payments | Razorpay Orders API + Standard Checkout + webhooks + Refunds API, test mode only, called with async httpx (D-045) |
 | Email | An outbox table sent by the ARQ worker through Resend (httpx), or written to `outbox/` files in development; Jinja2 templates; QR PNGs with segno (D-050) |
 | QR tokens | Ed25519 signatures (`cryptography`), `PV1.` + base64url (D-049); drawn in the browser with `uqr` |
-| Testing | pytest (backend), Vitest (frontend), Playwright (end-to-end), k6 (load) |
-| CI | GitHub Actions |
+| Testing | pytest (backend), Vitest (frontend), Playwright end to end (`e2e/`, D-069), k6 load test (`loadtest/`, D-068) |
+| CI | GitHub Actions: backend, frontend and end-to-end jobs, pip-audit and npm audit; Dependabot weekly (D-070) |
 | Local dev | Docker Compose (Postgres, Redis); code lives inside WSL2, not OneDrive |
-| Deployment | Vercel (frontend), Oracle Cloud free tier or a small VPS (API + worker in Docker), Neon (Postgres), Upstash (Redis) |
+| Deployment | One server (Oracle Always Free or a VPS) with Docker Compose: Caddy (HTTPS), API, worker, Postgres, Redis, nightly backup; frontend on Vercel with `/api` and `/media` rewrites (D-066, `docs/DEPLOY.md`) |
 
 ## Shape of the system
 
@@ -35,9 +35,46 @@ FastAPI API (modular monolith) ───► ARQ worker (same codebase)
         ├──────── PostgreSQL ◄─────────────┤
         │         (inventory, holds, orders)
         └──────── Redis ◄──────────────────┘
-                  (job queue, rate limits)
+                  (job queue, rate limits, fast gate)
 External: Razorpay (payments, webhooks, refunds), Resend (email)
 ```
+
+### Production (D-066)
+
+```
+Browser ──► Vercel (static build; /api/*, /media/* rewritten) ──► Caddy :443 on the server
+                                                                    ├── /api/*   ──► api:8000 (uvicorn, 2 workers)
+                                                                    └── /media/* ──► media volume (read-only)
+Razorpay webhooks ──► Caddy ──► api
+Docker Compose (docker-compose.prod.yml): caddy, api, worker, postgres, redis, backup
+Named volumes: pgdata, redisdata, media, backups, caddy_data, caddy_config. Only Caddy publishes ports.
+```
+
+- One image (`backend/Dockerfile`, multi-stage with uv, slim, non-root uid 10001, a healthcheck on
+  `/api/health` from inside) runs the API and, with another command, the worker.
+- `APP_ENV=production` is pinned in the compose file. Startup refuses development defaults (see
+  "Environments" below).
+- uvicorn runs with `--proxy-headers --forwarded-allow-ips=*`: port 8000 isn't published, so only
+  Caddy can reach it. Caddy trusts `X-Forwarded-For` from any proxy because Vercel's addresses
+  aren't fixed (D-071).
+- The `backup` service (`deploy/backup.sh`) runs `pg_dump -Fc` daily at `BACKUP_HOUR_UTC` (21) and
+  keeps the newest `BACKUP_KEEP` (7) files in the `backups` volume.
+- Security headers: HSTS and friends from Caddy on API responses (`deploy/Caddyfile`), and a CSP that
+  allows Razorpay Checkout plus the same headers from Vercel (`frontend/vercel.json`).
+
+### Environments (D-070, D-071)
+
+`APP_ENV` is `development`, `test` or `production`:
+- **development:** the defaults; a ticket key is generated into `.ticket-signing-key`.
+- **test:** only on a database whose name ends in `_test` or `_e2e`. Mounts `/api/test/razorpay/checkout`
+  and swaps Razorpay's HTTP for a fake transport (`payments/fake_razorpay.py`, state in Redis under
+  `e2e:rzp:*`). Neither exists in any other environment.
+- **production:** the session cookie is always Secure. Startup fails without `TICKET_SIGNING_KEY`;
+  with a database password shorter than 16 characters, a known weak one, or one containing "change";
+  without test Razorpay keys and a webhook secret of 16+ characters; or with a non-https
+  `FRONTEND_URL`, `CORS_ORIGINS` or Google redirect. `/api/health` answers only `{"status": ...}`
+  publicly; the db/redis detail is shown to loopback requests with no `X-Forwarded-For`, and to
+  logged-in admins.
 
 ## Backend modules (modular monolith)
 
@@ -76,7 +113,7 @@ Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/lo
   - Reset sets the password, retires other reset links, deletes every session but the requester's own, and marks the email verified.
   - `contact_for(db, user_id)` (`identity/contacts.py`) gives notify the address to email.
 
-- **Login flow:** check the Redis failure counter for (email, IP) (5 per 15 minutes, D-022), then verify the argon2id hash (always run, even for unknown emails, so timing reveals nothing). On success insert a `sessions` row with the token's hash and set the `pravesh_session` cookie (httpOnly, SameSite=Lax, Secure outside development). Each request: hash the cookie, look up an unexpired session of an active user, and touch `last_seen_at` at most hourly. Logout deletes the row. An ARQ cron job deletes expired sessions daily (03:00 UTC).
+- **Login flow:** check the Redis failure counters: (email, IP), 5 per 15 minutes (D-022), and the email from any IP, 20 an hour (D-070; a success resets only the first). Then verify the argon2id hash (always run, even for unknown emails, so timing reveals nothing). On success insert a `sessions` row with the token's hash and set the `pravesh_session` cookie (httpOnly, SameSite=Lax; Secure in production or with `SESSION_COOKIE_SECURE`). Each request: hash the cookie, look up an unexpired session of an active user, and touch `last_seen_at` at most hourly. Logout deletes the row. An ARQ cron job deletes expired sessions daily (03:00 UTC).
 - **CSRF:** `OriginCheckMiddleware` (`app/core/origin_check.py`) rejects any non-GET/HEAD/OPTIONS request whose `Origin` is missing or not in `CORS_ORIGINS`. The Razorpay webhook (`/api/payments/webhook`) is exempt by path; it is checked by its signature.
 - **Google flow (D-023):** `/google/login` stores {nonce, PKCE verifier} in Redis under a random state (10 minutes) and sets the same state in a short cookie, then redirects to Google. `/google/callback` requires query state = cookie state and deletes it from Redis (single use), exchanges the code with the verifier, verifies the ID token (signature from Google's JWKS, issuer, audience, expiry, nonce), then finds the linked user, links an existing user only if the email is verified, or creates a new one. Success sets the session cookie and redirects to `FRONTEND_URL/account`; failure redirects to `/login?error=google&reason=...`.
 - **Admins:** only via `make create-admin EMAIL=...` (creates, or promotes an existing user).
@@ -177,7 +214,23 @@ Endpoints (login required; the Origin check covers the POSTs):
 
 Errors: sold out is 409 with `detail[].loc = ["body","items",<tier id>]` ("Only 1 left for General." or "General is sold out."). Limits and promo problems are 422 on `items` or `promo_code`. A second hold is 409 with `order_id`.
 
-Settings: `HOLD_MINUTES` (default 10).
+Settings: `HOLD_MINUTES` (default 10), `REDIS_GATE_ENABLED` (default true).
+
+**The Redis fast gate (D-067, `booking/gate.py`).** One counter per tier, `gate:tier:<id>` = seats
+still available, in front of `_reserve`:
+- `take` runs one Lua script over all tiers of the request: if any counter is missing it changes
+  nothing (SKIPPED); if any is short it changes nothing (SOLD_OUT, answered as the usual 409 without
+  touching Postgres); otherwise it decrements them all (PASSED).
+- Postgres still decides. If the reservation fails for any reason after PASSED, `finally` gives
+  the seats back to the counters.
+- Every seat release (hold expiry, cancel, refund before the start) calls the events seat-release
+  hook (`events/hooks.py`), which INCRBYs existing counters (never creates one).
+- Counters are created only by `resync` (worker cron at :05 and :35 each minute, and at start),
+  from Postgres, for published events that haven't started, with a 120-second TTL. So a lost
+  update heals within 30 seconds, and a counter that's too high only lets requests through to
+  Postgres.
+- Redis down, slow (0.5-second socket timeouts, 2 seconds overall) or the gate switched off: the
+  request goes straight to Postgres. The gate check runs after the inline release of expired holds.
 
 Statuses: `pending_payment` (the hold), `paid`, `expired`, `cancelled`, `refund_pending` (a late payment whose seats were gone; D-044), `refunded`.
 
@@ -303,7 +356,7 @@ Organiser endpoints (`/api/organiser`; the event's organiser or an admin, otherw
 - `POST /events/{id}/orders/{order}/refund` `{reason}` and `POST …/refund/retry`.
 
 Admin endpoints (`/api/admin`, admins only):
-- `GET /users?q`, and `POST /users/{id}/suspend` and `/reactivate`. Suspending deletes every session of that user, and suspending yourself gets 409.
+- `GET /users?q`, and `POST /users/{id}/suspend` and `/reactivate`. Suspending deletes every session of that user. Suspending yourself gets 409, and so does suspending the last active admin, decided with the active admins' rows locked (D-065).
 - `GET /events`.
 - `GET /attention`: payments with a `review_note`, failed refunds, and failed emails.
 
@@ -369,7 +422,11 @@ backend/            uv project (Python 3.14)
   app/core/         config.py (pydantic-settings, reads repo-root .env), db.py (async engine, Base with naming convention),
                     redis.py, ratelimit.py (Redis fixed window), origin_check.py (CSRF middleware),
                     errors.py (domain errors -> HTTP), storage.py (Storage interface, LocalStorage)
-  app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails
+  app/api/health.py GET /api/health: SELECT 1 + Redis PING, 503 if either fails; in production only the status
+                    publicly (detail for loopback and admins)
+  app/devdb.py      resets a throwaway database (*_loadtest or *_e2e only) for the load and e2e tests
+  app/loadtest.py   the load test's setup, confirm and check commands
+  Dockerfile        production image for the API and worker
   app/modules/      identity (Milestone 2), events (Milestones 3-4), booking (Milestone 5), payments (Milestone 6), tickets and notify (Milestone 7),
                     dashboard and admin (Milestone 9)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
@@ -383,7 +440,14 @@ backend/            uv project (Python 3.14)
 frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, TanStack Query, React Router 8
   src/index.css     D-013 theme tokens (CSS variables mapped to Tailwind and shadcn)
   vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), *.trycloudflare.com allowed (phone testing), the PWA (VitePWA), preview on the same port, Vitest config
+  vercel.json       Vercel rewrites (/api, /media to the server), SPA fallback, CSP and security headers
+e2e/                Playwright: playwright.config.ts starts stack/api.sh (APP_ENV=test, pravesh_e2e, Redis db 13,
+                    port 8190) and stack/web.sh (vite preview of the build, port 5190); tests/journey.spec.ts
+loadtest/           hold.js (k6), run.sh (`make loadtest`), results/ (saved JSON), out/ (git-ignored)
+deploy/             Caddyfile, backup.sh
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
+docker-compose.prod.yml  the production stack (project name pravesh-prod)
+.env.production.example  every production setting, with notes
 media/              uploaded files in development (git-ignored; LocalStorage, served at /media)
 outbox/             development emails, .html and .txt (git-ignored; OutboxFileSender)
 .ticket-signing-key the development QR signing key (git-ignored; generated on first use)
@@ -393,4 +457,5 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Milestone 10: a load test of the hold path with k6 (and the optional Redis fast gate measured before and after), CI polish, deployment, and the README.
+Milestone 10b: the real deployment with the user (docs/DEPLOY.md). Later: cloud storage for covers
+(S3-compatible) if the single server's volume isn't enough, and server-rendered social previews (D-031).

@@ -1,15 +1,138 @@
 # Pravesh
 
-*Pravesh* means "entry". It is an event-ticketing platform: organisers create events and sell tickets,
-buyers pay with Razorpay (test mode) and get a QR ticket by email, and staff scan the QR at the door.
-The headline goal is **no overselling under load**, proven with a k6 load test.
+*Pravesh* means "entry". It is an event-ticketing platform, a small BookMyShow: organisers create
+events and sell tickets, buyers pay with Razorpay (test mode) and get QR tickets by email, and door
+staff scan them on their phones.
 
-Stack: React + Vite + TypeScript frontend, FastAPI (Python) modular-monolith backend, PostgreSQL, Redis, ARQ worker.
-See [`docs/`](docs/) for scope, architecture and decisions.
+The hard part of ticketing isn't the pages, it's the moment 500 people try to buy the last 100
+seats. Pravesh is built around that: **it never oversells, and a load test proves it.**
 
-> Status: Milestone 9 done (accounts, events, public pages, checkout with seat holds, Razorpay test payments, QR tickets and emails, the check-in scanner, the organiser dashboard with refunds and CSV export, and a small admin page). Next: a k6 load test, CI polish and deployment.
+> Status: Milestone 10a done. All features are built, with load and end-to-end tests and production
+> setup ready. Next: deploying it (Milestone 10b, [docs/DEPLOY.md](docs/DEPLOY.md)).
 
-## Quickstart
+## What it does
+
+**Buyers**
+- Browse events by city and category, search, and open a marquee-style event page.
+- Pick up to 4 tickets across tiers, apply a promo code, and hold the seats for 10 minutes.
+- Pay with Razorpay Checkout (test mode) and get a confirmation email with one QR per seat.
+- Keep tickets under *My tickets*; a late payment either gets its seats back or is refunded automatically.
+
+**Organisers**
+- Create events in their own time zone, with ticket tiers, promo codes and a cover image, then publish or cancel.
+- A live dashboard: sold, held and remaining per tier; gross, refunded and net in ₹; sales per day; check-ins.
+- Full refunds with a reason, attendee lists with search, and CSV exports that open correctly in Excel.
+- Invite door staff by email, for one event only.
+
+**At the door**
+- An installable scanner app: camera scanning (with torch), or typing the short code.
+- Green **Valid**, red **Already used** (when and by whom). Ten phones scanning one ticket at once admit it exactly once.
+
+**Admins**
+- Search users, suspend and reactivate them, see every event and what needs attention.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        SPA["React app<br/>(buyers, organisers, scanner PWA)"]
+        RZP["Razorpay Checkout"]
+    end
+    subgraph Vercel
+        Static["Static build<br/>+ /api, /media rewrites"]
+    end
+    subgraph Server["One server (Docker Compose)"]
+        Caddy["Caddy<br/>HTTPS"]
+        API["FastAPI<br/>modular monolith"]
+        Worker["ARQ worker<br/>crons and jobs"]
+        PG[("PostgreSQL<br/>source of truth")]
+        Redis[("Redis<br/>fast gate, queue,<br/>rate limits")]
+        Media[["media volume<br/>(covers)"]]
+    end
+    Razorpay["Razorpay API<br/>(test mode)"]
+    Resend["Resend<br/>(email)"]
+
+    SPA --> Static --> Caddy
+    Caddy --> API
+    Caddy --> Media
+    API --> PG
+    API --> Redis
+    Worker --> PG
+    Worker --> Redis
+    SPA -.-> RZP
+    Razorpay -- "signed webhooks" --> Caddy
+    API --> Razorpay
+    Worker --> Razorpay
+    Worker --> Resend
+```
+
+The backend is one FastAPI app split into modules (identity, events, booking, payments, tickets,
+notify, dashboard, admin) that call each other only through small public functions. A worker
+process runs the background jobs: releasing expired holds, reconciling payments, sending refunds
+and emails. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); every choice and its reason is
+logged in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Key design decisions, in plain words
+
+- **Postgres decides who gets a seat.** Each tier has `reserved` and `sold` counters, and taking
+  seats is one `UPDATE ... WHERE reserved + sold + n <= quantity`. Two buyers can never both get the
+  last seat, because the database applies these updates one at a time.
+- **Redis is only a fast "no".** When an event sells out, thousands of hopeless requests would
+  still queue up for Postgres. A Redis counter per tier answers "sold out" in microseconds, and
+  Postgres still has the final say for everyone it lets through. If Redis is down or unsure, the
+  request simply goes to Postgres, so Redis can never cause an oversell.
+- **A hold is just a pending order.** Holding seats creates an order that expires after 10
+  minutes; a 30-second job (and every new request) gives expired seats back.
+- **Payments are confirmed only by Razorpay's own word.** The signed webhook, a server-side check
+  after Checkout, and a 2-minute reconcile job all call one function that confirms an order exactly
+  once, whichever arrives first.
+- **QR codes are signed, but the database decides.** A ticket's QR holds an Ed25519-signed token, so
+  fakes are rejected instantly, while "already used" or "refunded" always comes from the database.
+  Checking in is one conditional update, so a ticket is admitted once.
+- **Emails go through an outbox.** An email is written to the database in the same transaction as
+  the change that caused it, then sent by the worker with retries, so it is never lost or sent twice.
+
+## Load test: 500 buyers, 100 seats
+
+k6 fires 500 hold requests at the same instant, from 500 logged-in buyers, at one tier of 100
+seats. Then every hold is paid through a signed webhook, and the database is checked. The test runs
+twice, with the Redis fast gate off and then on (`make loadtest`).
+
+| Redis gate | Holds / sold out | p50 | p95 | p99 | Requests/s | Requests reaching Postgres | Errors |
+|---|---|---|---|---|---|---|---|
+| off | 100 / 400 | 3307 ms | 5104 ms | 5345 ms | 92 | 500 of 500 | 0 |
+| on | 100 / 400 | 2728 ms | 3714 ms | 3974 ms | 123 | **100 of 500** | 0 |
+
+Both runs pass every check:
+- exactly 100 holds and 400 "sold out";
+- no 5xx errors;
+- `reserved = sold = 100`;
+- 100 paid orders and 100 valid tickets.
+
+**No overselling, with or without Redis.** The gate turns away the 400 extra requests before they
+reach Postgres. That takes 80% of the load off the database, cuts p95 latency by about a quarter
+and lifts throughput by a third.
+
+The latencies are queueing: all 500 requests arrive in the same instant at a laptop (Intel
+i7-9750H, WSL2, 7 GB) running 4 API workers, so the last ones wait seconds for their turn. The
+point of the test is that the answers stay right under that pressure. Raw results:
+[loadtest/results/](loadtest/results/).
+
+## Stack
+
+| Part | Choice |
+|---|---|
+| Frontend | React 19, Vite, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query; the scanner is a PWA |
+| Backend | Python 3.14, FastAPI, async SQLAlchemy 2, Alembic, Pydantic |
+| Data | PostgreSQL 19 (source of truth), Redis 8 (fast gate, job queue, rate limits) |
+| Jobs | ARQ worker with crons |
+| Payments and email | Razorpay (test mode only), Resend |
+| Tests | pytest (340 tests, real Postgres and Redis), Vitest, Playwright end to end, k6 load test |
+| Hosting | One server with Docker Compose and Caddy (HTTPS), frontend on Vercel ([docs/DEPLOY.md](docs/DEPLOY.md)) |
+| CI | GitHub Actions: lint, types, all tests, end to end, dependency audits; Dependabot weekly |
+
+## Running locally
 
 Works on **Windows (WSL2 Ubuntu)** and **macOS** (Intel or Apple silicon).
 
@@ -62,12 +185,30 @@ If another project already uses one of these ports, change it in your `.env`:
 
 If you change `FRONTEND_PORT`, update `CORS_ORIGINS` to match. For a one-off run, put the value on the command line: `make frontend FRONTEND_PORT=5190`.
 
-### 4. Tests and linters
+### 4. Tests, end-to-end tests and the load test
 
 ```bash
 make test       # pytest (needs `make up`; uses a separate pravesh_test database) + vitest
 make lint       # ruff, mypy, eslint, prettier, tsc
+make e2e        # Playwright in Chromium (needs `make up`)
+make loadtest   # k6: 500 buyers for 100 seats, gate off and on (needs `make up` and Docker)
 ```
+
+**End-to-end tests** start their own API and the built frontend on ports 8190 and 5190, with a
+separate database (`pravesh_e2e`, emptied each run). The API runs with `APP_ENV=test`, where
+Razorpay is faked on the server and Checkout is replaced in the browser, so no keys or network are
+needed. The journey:
+1. an organiser signs up, creates and publishes an event;
+2. a buyer signs up, finds it, books two tickets, pays and sees the ticket's QR;
+3. the organiser types the ticket's code into the scanner and gets **Valid**, then **Already used**.
+
+The first run downloads Chromium (on Linux it may ask you to run `npx playwright install-deps`
+once, in `e2e/`).
+
+**The load test** uses its own database (`pravesh_loadtest`) and Redis database 14, so development
+data is never touched. It builds the production API image and runs it next to Postgres and Redis
+in Docker, with k6 from its official image, so nothing else needs installing. A run takes about 3
+minutes; results go to `loadtest/results/`.
 
 ### 5. Accounts
 
@@ -237,11 +378,21 @@ Open **Events** as an organiser and click **Dashboard** on a published event:
 - Switching machines: push before you leave and pull when you arrive. Then run `make install` and `make migrate` if dependencies or migrations changed.
 - Run `make help` to see every command.
 
+## Deploying
+
+[docs/DEPLOY.md](docs/DEPLOY.md) is a step-by-step guide: one server (Oracle Cloud Always Free or
+any small VPS) running `docker-compose.prod.yml`, the frontend on Vercel, Razorpay webhooks and
+Resend email.
+
 ## Layout
 
 ```
-backend/    FastAPI app (app/), Alembic migrations, pytest tests. Managed with uv.
-frontend/   React + Vite + TypeScript, Tailwind CSS, shadcn/ui, TanStack Query.
-docs/       Project overview, architecture, decisions, progress.
-docker-compose.yml   Postgres + Redis for local development.
+backend/     FastAPI app (app/), Alembic migrations, pytest tests, Dockerfile. Managed with uv.
+frontend/    React + Vite + TypeScript, Tailwind CSS, shadcn/ui, TanStack Query; vercel.json.
+e2e/         Playwright end-to-end tests.
+loadtest/    k6 script, runner and saved results.
+deploy/      Caddyfile and the backup script for production.
+docs/        Project overview, architecture, decisions, progress, deployment guide.
+docker-compose.yml        Postgres + Redis for local development.
+docker-compose.prod.yml   The whole stack on one server.
 ```

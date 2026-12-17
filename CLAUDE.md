@@ -39,5 +39,6 @@ The files in this repo are the only shared memory, so reading and updating them 
 | `docs/ARCHITECTURE.md` | Current stack and architecture (the "now" view) | Architecture changes |
 | `docs/DECISIONS.md` | Numbered log of decisions and why (the "history" view) | Any decision is made |
 | `docs/PROGRESS.md` | Current status, next steps, blockers, open questions | Every session |
+| `docs/DEPLOY.md` | Step-by-step production deployment guide | Deployment setup changes |
 | `CHANGELOG.md` | What each session changed, newest first | Every session |
 | `DESIGN.md` | Visual design system: tokens, components, motion, content rules (read before any UI work) | Any design decision |

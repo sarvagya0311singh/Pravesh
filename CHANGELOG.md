@@ -5,6 +5,45 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-17 · Account B · main
+
+Milestone 10a: the Redis fast gate, hardening, the load test, end-to-end tests, production setup and the portfolio README (four commits).
+- **Decisions:** recorded D-065 (D-064 approved; the last admin can't be suspended), D-066 (one server with Docker Compose plus Vercel, superseding D-007's Neon/Upstash part), D-067 (fast gate), D-068 (load test), D-069 (e2e), D-070 (hardening), and D-071 (builder choices, for review).
+- **Backend (commit 1):**
+  - `booking/gate.py`: per-tier Redis counters, an atomic Lua take over all tiers, give-back on any failure and on every seat release (through the new `events/hooks.py` seat-release hook), a resync cron (worker, every 30 seconds), and a fall-back to Postgres when Redis is down, slow or the gate is off (`REDIS_GATE_ENABLED`).
+  - Hardening:
+    - the last active admin can't be suspended (decided under row locks);
+    - a per-email login limit (20 an hour, from any IP);
+    - public health shows only the status in production;
+    - `APP_ENV` is development, test or production, and production refuses development defaults;
+    - the cookie is forced Secure in production.
+  - `APP_ENV=test`: `payments/fake_razorpay.py` (a fake Razorpay transport and `/api/test/razorpay/checkout`), never mounted elsewhere.
+  - Tests: 40 new (340 in total), including:
+    - 50 buyers for 10 seats with the gate off and on;
+    - Redis down or slow;
+    - drift fixed by resync;
+    - every release giving seats back;
+    - production refusals;
+    - the test-only route being 404 and absent in other environments;
+    - a full fake payment;
+    - concurrent last-admin suspends.
+- **Load test and e2e (commit 2):**
+  - `make loadtest` (`loadtest/run.sh`, `loadtest/hold.js`, `backend/app/loadtest.py`): 500 buyers for 100 seats, gate off and on, results in `loadtest/results/`.
+    - Both pass: 100 holds, 400 sold out, 0 errors, 100 paid, 100 tickets.
+    - Gate off: p95 5104 ms, 92 req/s, 500 requests reached Postgres.
+    - Gate on: p95 3714 ms, 123 req/s, 100 reached Postgres.
+  - `make e2e` (`e2e/`): Playwright with an APP_ENV=test API and the built frontend. The organiser publishes; the buyer books, pays (Checkout double plus a signed webhook) and sees the QR; the scanner says Valid, then Already used.
+  - `backend/app/devdb.py` (reset a `_loadtest` or `_e2e` database) and `backend/Dockerfile` (multi-stage, slim, non-root, healthcheck), which the load test uses.
+  - CI: an e2e job with service containers, pip-audit, npm audit (high); `.github/dependabot.yml`.
+- **Deployment (commit 3):** `docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/backup.sh`, `frontend/vercel.json`, `.env.production.example`. Tested locally as a whole stack:
+  - healthy containers and migrations;
+  - public health shows only the status through Caddy;
+  - the security headers are set;
+  - covers are served from the volume;
+  - backup and restore work.
+- **Docs (commit 4):** README rewritten as the portfolio front page (features, Mermaid architecture, design decisions in plain words, the load-test table, stack, local running); new `docs/DEPLOY.md` (beginner guide); ARCHITECTURE (gate, production, environments, layout), PROGRESS.
+- **Files:** `backend/app/modules/booking/{gate,service,jobs}.py`, `events/{hooks,inventory}.py`, `identity/{admin,router}.py`, `payments/{fake_razorpay,razorpay}.py`, `api/health.py`, `core/config.py`, `main.py`, `worker.py`, `devdb.py`, `loadtest.py`, `Dockerfile`, tests (`test_gate`, `test_config`, `test_test_mode`, plus admin, health, identity, tickets), `frontend/src/lib/api.ts`, `HealthPage.test.tsx`, `frontend/vercel.json`, `e2e/`, `loadtest/`, `deploy/`, `docker-compose.prod.yml`, `.env.production.example`, `.env.example`, `.github/`, `Makefile`, `.gitignore`, `README.md`, `docs/{DEPLOY,ARCHITECTURE,DECISIONS,PROGRESS}.md`.
+
 ## 2026-12-16 · Account B · main (8)
 
 Milestone 9: organiser dashboard, refunds, CSV export and admin (two commits: backend, then web).
