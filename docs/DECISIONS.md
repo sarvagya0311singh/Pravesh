@@ -649,7 +649,7 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - Security headers: HSTS and others from Caddy, and a Content-Security-Policy for the frontend (Vercel headers) that allows Razorpay Checkout and nothing unnecessary.
   - CI also runs pip-audit and npm audit (failing on high severity), and Dependabot is configured for pip, npm and GitHub Actions (weekly).
 
-**D-071: Milestone 10a builder choices** · 2026-12-17 · Proposed (builder, for the planning chat to review)
+**D-071: Milestone 10a builder choices** · 2026-12-17 · Accepted (builder; approved by the planning chat in D-072)
 - **Gate details (D-067):**
   - Keys are `gate:tier:<id>`. Only the resync job creates them, from Postgres, for published events that haven't started, with a 120-second TTL. The job runs every 30 seconds (at :05 and :35) and when the worker starts.
   - Giving seats back only adds to counters that exist, so a stray give-back can't invent a counter. A counter that is briefly too high only lets requests through to Postgres; one that is too low is fixed by the next resync.
@@ -692,3 +692,8 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - Backups run daily at 21:00 UTC (02:30 IST) and keep the newest 7 files, not files under 7 days old, so a stopped server never deletes its last backups.
   - `frontend/vercel.json` holds the server hostname as a placeholder that the deploy guide replaces, because Vercel rewrites can't read environment variables.
 - **The last-admin guard (D-065):** when suspending an admin, the active admins' rows are locked in id order, so two admins suspending each other at the same time can't both succeed.
+
+**D-072: Review of D-071** · 2026-12-17 · Accepted (planning chat)
+- Decision: D-071 is approved as written.
+- The X-Forwarded-For trade-off is accepted for now: per-IP limits can be bypassed by calling the server directly, while the per-email login limit still protects accounts.
+- Revisit if the app ever handles real money or traffic.

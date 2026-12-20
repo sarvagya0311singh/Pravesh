@@ -5,6 +5,16 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-20 · Account B · main
+
+Housekeeping: the D-071 review and a tidier progress file (docs only).
+- **Decisions:** recorded D-072 (the planning chat approves D-071 as written and accepts the X-Forwarded-For trade-off for now). D-071 is now Accepted.
+- **Progress:**
+  - removed the review items that are now decided (D-064, D-071) and the duplicate `.env` line;
+  - turned the open items into one checklist: "Before deploying (recommended)", "Deployment (10b, with the user)" and "Later";
+  - kept the two real open questions, and moved the development tips into a short "Development notes" section.
+- Files: `docs/DECISIONS.md`, `docs/PROGRESS.md`, `CHANGELOG.md`.
+
 ## 2026-12-17 · Account B · main
 
 Milestone 10a: the Redis fast gate, hardening, the load test, end-to-end tests, production setup and the portfolio README (four commits).

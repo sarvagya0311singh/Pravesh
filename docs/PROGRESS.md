@@ -1,6 +1,6 @@
 # Pravesh: progress
 
-Last updated: 2026-12-17
+Last updated: 2026-12-20
 
 ## Current phase
 
@@ -70,15 +70,32 @@ Last updated: 2026-12-17
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
 - Milestone 4: public catalogue API (listing with filters, search and cursor pages; event page by slug with owner preview of drafts), the Discover page, the marquee event page with ticket stubs and the 4-ticket limit, login-and-return booking, a checkout placeholder, and `make seed` demo data (D-030 to D-033).
 
-## Next steps (in order)
+## Next steps (checklist)
 
-1. **Milestone 10b: deploy with the user**, following `docs/DEPLOY.md`. The user needs to create:
-   - **a server:** an Oracle Cloud Always Free account (Ampere A1 VM, Ubuntu 24.04) or any small VPS with a public IPv4, with ports 80 and 443 open;
-   - **Vercel:** an account (sign in with GitHub) and a project with root directory `frontend`, after putting the server's sslip.io hostname in `frontend/vercel.json`;
-   - **a Razorpay test webhook:** test API keys, plus a webhook to `https://<server>/api/payments/webhook` with a secret and the events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed` and `refund.failed`;
-   - **Resend:** an account and an API key (without a domain it only delivers to the Resend account's own address).
+### Before deploying (recommended)
 
-   Then run the smoke-test checklist in DEPLOY.md, and put the live URL in the README.
+- [ ] **One real Razorpay test payment locally.** Create test keys (README "Razorpay test mode"), add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env`, keep `make worker` running, and pay a hold with a test card or `success@razorpay`. Only mocked Razorpay calls are tested so far.
+- [ ] **Run the README quickstart on the Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`).
+- [ ] **Try the scanner on a real phone:** follow README "Check-in scanner" with a cloudflared quick tunnel. Temporarily add the tunnel's address to `CORS_ORIGINS` and `FRONTEND_URL`, and put them back afterwards. Only a fake camera in headless Chromium has been tested.
+
+### Deployment (Milestone 10b, with the user)
+
+- [ ] Create the accounts:
+  - **a server:** Oracle Cloud Always Free (Ampere A1 VM, Ubuntu 24.04) or any small VPS with a public IPv4, ports 80 and 443 open;
+  - **Vercel:** sign in with GitHub; a project with root directory `frontend`, after putting the server's sslip.io hostname in `frontend/vercel.json`;
+  - **Razorpay test webhook:** test API keys, plus a webhook to `https://<server>/api/payments/webhook` with a secret and the events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed` and `refund.failed`;
+  - **Resend:** an account and an API key (without a domain it only delivers to the Resend account's own address).
+- [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6).
+- [ ] Run the smoke-test checklist in DEPLOY.md.
+- [ ] Put the live URL in the README.
+
+### Later
+
+- [ ] TypeScript 7: pinned to 6.0 until typescript-eslint supports 7.
+- [ ] Open Graph preview tags for event pages (need server rendering, D-031).
+- [ ] Google sign-in credentials: follow README "Set up Google sign-in", put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and try a real Google login (only the mocked flow is tested).
+- [ ] Look again at the 4 moderate npm advisories (build-time only, through vite-plugin-pwa) when Dependabot offers an update.
+- [ ] Stretch goals from `docs/PROJECT.md`: offline scanning, seat maps, waitlist, Apple/Google Wallet passes, resale, AI-written descriptions. Cloud storage for covers only if the server's `media` volume isn't enough (D-066).
 
 ## Milestones (draft, to be rewritten for B1)
 
@@ -97,35 +114,14 @@ Last updated: 2026-12-17
 
 - How many hours per week can the user give the project? (Needed to date the milestones.)
 - What should the two Claude accounts be called in the changelog? (Currently "Account A" and "Account B".)
-- TypeScript is pinned to 6.0 because typescript-eslint doesn't support TS 7 yet. Upgrade when it does.
-- Not yet checked on macOS: run the README quickstart on the Mac once (now including `make migrate` and `make test`, which creates `pravesh_test`).
-- Google sign-in credentials not created yet: follow README "Set up Google sign-in", then put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` on each machine. Only the mocked flow is tested so far; try a real Google login once.
-- Later improvement: social preview tags (Open Graph) for event pages need server rendering (D-031).
-- Covers are stored on the server's `media` volume (D-066). Cloud storage (S3-compatible) is only needed if that ever isn't enough.
-- For the planning chat to review: D-071 (Milestone 10a builder choices). Highlights:
-  - Caddy trusts `X-Forwarded-For` from anywhere, because Vercel's addresses aren't published, so someone calling the server directly can fake their IP for the per-IP limits; the per-email limit still holds;
-  - the cookie is Secure only in production (it was "outside development");
-  - the load test runs the API in Docker, because Docker Desktop's port forwarding dropped connections;
-  - pip-audit fails on any known vulnerability (no severity levels);
-  - backups keep the newest 7 files.
-- npm audit: the frontend has 4 moderate, build-time-only advisories (glob/minimatch through vite-plugin-pwa). CI fails only on high, so this passes; look again when vite-plugin-pwa updates (Dependabot will offer it).
-- Existing local `.env` files: nothing new is required. `REDIS_GATE_ENABLED` defaults to true.
-- Existing local `.env` files need the new lines from `.env.example`: ports (`FRONTEND_PORT`, `API_PORT`, `CORS_ORIGINS=http://localhost:5180`) auth (`FRONTEND_URL`, `SESSION_COOKIE_SECURE`, `GOOGLE_*`) storage (`STORAGE_BACKEND`) and, optionally, holds (`HOLD_MINUTES`, default 10), Razorpay test keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), and Milestone 7's email and ticket settings (`RESEND_API_KEY`, `EMAIL_FROM`, `TICKET_SIGNING_KEY`, `TICKET_KEY_ID`; all optional in development).
-- For the planning chat to review: D-064 (Milestone 9 builder choices):
-  - the new `dashboard` and `admin` modules, reading through each module's `reports.py`;
-  - a failed refund leaves the order `refund_pending`, and a retry uses a new idempotency key (`-r<n>`);
-  - the money definitions (gross excludes payments held for review; net also subtracts refunds in progress);
-  - capacity = the sum of tier quantities;
-  - exports limited to 10 an hour;
-  - Chart Gold `#BF9645`;
-  - admins can suspend other admins.
-- **Try the scanner on a real phone:** follow README "Check-in scanner", using a cloudflared quick tunnel. Temporarily add the tunnel's address to `CORS_ORIGINS` and `FRONTEND_URL`, and put them back afterwards. Only a fake camera in headless Chromium has been tested so far (it read a real ticket QR in about 0.35 seconds).
-- **Resend key (optional):** without `RESEND_API_KEY`, emails are written to `outbox/` (open the `.html` files). To send real emails, follow README "Tickets and emails". Without a verified domain, Resend's test sender only delivers to your own Resend account's address.
-- **Ticket signing key (D-053):** each development machine has its own ticket signing key (`.ticket-signing-key`), so tickets made on one machine don't verify on the other (scanning them gives "Not a valid ticket"). Production uses one key. To share a key between your machines, run `make ticket-key` and put `TICKET_SIGNING_KEY` and `TICKET_KEY_ID` in `.env` on both. Production uses its own key, made on the server (DEPLOY.md step 6).
-- **Try one real test payment:** create Razorpay test keys (README "Razorpay test mode"), add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env` on each machine, keep `make worker` running, and pay a hold with a test card or `success@razorpay`. Only mocked Razorpay calls are tested so far.
-- Optional: a webhook through a tunnel (cloudflared) with `RAZORPAY_WEBHOOK_SECRET`. Not needed in development: the reconcile cron confirms payments within about 2 minutes, and verify usually does it at once.
-- **Refund webhooks (optional, with a tunnel):** if you set up a Razorpay webhook, also tick `refund.processed` and `refund.failed`. Without them, a refund is marked done from the refund call's own answer. A refund that fails later then only shows up if Razorpay tells us, so subscribe in production (DEPLOY.md step 8).
+
+## Development notes
+
+- Existing local `.env` files need the lines from `.env.example` (ports, auth, storage, holds, Razorpay test keys, email and ticket settings; most are optional in development). `REDIS_GATE_ENABLED` defaults to true.
 - Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, sends refunds, and sends (or writes to `outbox/`) every email.
+- Without `RESEND_API_KEY`, emails are written to `outbox/` (open the `.html` files).
+- Each development machine has its own ticket signing key (`.ticket-signing-key`, D-053), so tickets made on one machine show "Not a valid ticket" on the other. To share one, run `make ticket-key` and put `TICKET_SIGNING_KEY` and `TICKET_KEY_ID` in `.env` on both.
+- A Razorpay webhook through a tunnel is optional in development: verify usually confirms at once and the reconcile cron within about 2 minutes. Without refund webhooks, a refund that fails later only shows up if Razorpay tells us, so subscribe to them in production.
 
 ## Blockers
 
