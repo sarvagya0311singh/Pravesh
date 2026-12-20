@@ -74,9 +74,9 @@ Last updated: 2026-12-20
 
 ### Before deploying (recommended)
 
-- [ ] **One real Razorpay test payment locally.** Create test keys (README "Razorpay test mode"), add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env`, keep `make worker` running, and pay a hold with a test card or `success@razorpay`. Only mocked Razorpay calls are tested so far.
+- [x] **One real Razorpay test payment locally:** done 2026-12-20 by the user on Windows. A test-mode card payment was confirmed, the ticket was issued, and the ticket email was written to `outbox/`.
 - [ ] **Run the README quickstart on the Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`).
-- [ ] **Try the scanner on a real phone:** follow README "Check-in scanner" with a cloudflared quick tunnel. Temporarily add the tunnel's address to `CORS_ORIGINS` and `FRONTEND_URL`, and put them back afterwards. Only a fake camera in headless Chromium has been tested.
+- [x] **Check-in scanner:** done 2026-12-20 by the user on Windows with manual code entry: "Valid", then "Already used". Camera scanning on a real phone (README "Check-in scanner", through a cloudflared tunnel) is still untried; only a fake camera in headless Chromium has been tested.
 
 ### Deployment (Milestone 10b, with the user)
 

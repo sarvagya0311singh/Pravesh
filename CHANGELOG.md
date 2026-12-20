@@ -7,6 +7,16 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ## 2026-12-20 · Account B · main
 
+Recorded the user's pre-deploy checks (docs only).
+- **Progress:** two "Before deploying" items are now done (2026-12-20, by the user on Windows):
+  - a real Razorpay test-mode card payment: confirmed, ticket issued, ticket email in `outbox/`;
+  - the check-in scanner with manual code entry: "Valid", then "Already used".
+
+  "Run the quickstart on the Mac" stays open.
+- Files: `docs/PROGRESS.md`, `CHANGELOG.md`.
+
+## 2026-12-20 · Account B · main
+
 Housekeeping: the D-071 review and a tidier progress file (docs only).
 - **Decisions:** recorded D-072 (the planning chat approves D-071 as written and accepts the X-Forwarded-For trade-off for now). D-071 is now Accepted.
 - **Progress:**
