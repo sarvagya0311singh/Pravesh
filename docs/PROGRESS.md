@@ -1,6 +1,6 @@
 # Pravesh: progress
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Current phase
 
@@ -74,8 +74,9 @@ Last updated: 2026-12-20
 
 ### Before deploying (recommended)
 
+All pre-deploy checks are complete (2026-12-20).
+
 - [x] **One real Razorpay test payment locally:** done 2026-12-20 by the user on Windows. A test-mode card payment was confirmed, the ticket was issued, and the ticket email was written to `outbox/`.
-- [ ] **Run the README quickstart on the Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`).
 - [x] **Check-in scanner:** done 2026-12-20 by the user on Windows with manual code entry: "Valid", then "Already used". Camera scanning on a real phone (README "Check-in scanner", through a cloudflared tunnel) is still untried; only a fake camera in headless Chromium has been tested.
 
 ### Deployment (Milestone 10b, with the user)
@@ -91,6 +92,7 @@ Last updated: 2026-12-20
 
 ### Later
 
+- [ ] **Run the README quickstart on a Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`). The Mac setup is paused (D-073).
 - [ ] TypeScript 7: pinned to 6.0 until typescript-eslint supports 7.
 - [ ] Open Graph preview tags for event pages (need server rendering, D-031).
 - [ ] Google sign-in credentials: follow README "Set up Google sign-in", put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and try a real Google login (only the mocked flow is tested).

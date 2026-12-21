@@ -5,6 +5,15 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-21 · Account B · main
+
+Windows-only development for now (docs only).
+- **Decisions:** recorded D-073. Development continues on Windows (WSL2 Ubuntu, using Orca). The Mac setup is paused, not dropped: D-017's cross-platform rules still apply. Refines D-017.
+- **Progress:**
+  - moved "run the quickstart on the Mac" from "Before deploying" to "Later";
+  - noted that the pre-deploy checks are complete.
+- Files: `docs/DECISIONS.md`, `docs/PROGRESS.md`, `CHANGELOG.md`.
+
 ## 2026-12-20 · Account B · main
 
 Recorded the user's pre-deploy checks (docs only).

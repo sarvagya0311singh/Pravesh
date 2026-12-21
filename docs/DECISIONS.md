@@ -697,3 +697,12 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - Decision: D-071 is approved as written.
 - The X-Forwarded-For trade-off is accepted for now: per-IP limits can be bypassed by calling the server directly, while the per-email login limit still protects accounts.
 - Revisit if the app ever handles real money or traffic.
+
+**D-073: Windows only for now** · 2026-12-21 · Accepted (planning chat)
+- Decision: development continues on Windows (WSL2 Ubuntu, using Orca).
+- The Mac setup is paused, not dropped. Keep following D-017's cross-platform rules, so a Mac can be added later without changes:
+  - LF line endings;
+  - pinned versions;
+  - a portable Makefile and scripts;
+  - macOS steps in the README.
+- Refines D-017.
