@@ -209,3 +209,14 @@ test.each([
   expect(screen.queryByRole('link', { name: 'Add to calendar' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Email my tickets again' })).not.toBeInTheDocument()
 })
+
+test('the ticket QR page never shows the demo notice', async () => {
+  mockApi({
+    'GET /api/site': { status: 200, body: { demo_mode: true } },
+    'GET /api/auth/me': ME,
+    'GET /api/me/tickets/t1': { status: 200, body: ticket() },
+  })
+  renderRoute('/tickets/t1')
+  await screen.findByRole('img', { name: 'QR code for ticket 7K3M-QX9P' })
+  expect(screen.queryByText(/Demo site/)).not.toBeInTheDocument()
+})

@@ -394,6 +394,16 @@ Frontend:
 - `/organiser/events/:id/attendees`: search, tier and status filters, pages of 50, CSV links, and Refund per row.
 - `/admin` (`RequireRole admin`): needs attention, users, all events.
 
+## Demo mode (Milestone 12, D-077, D-078)
+
+- `DEMO_MODE` (default false) is read by the frontend at runtime from `GET /api/site` (`app/api/site.py`, `{"demo_mode": bool}`, cached 60s). One build serves the demo site and any other.
+- With it on, buyer pages (those with `SiteHeader`: Discover, event, checkout, My tickets, not found) show a slim "Demo site" strip. The checkout hold links to Razorpay's test card details, and "we've emailed your tickets" adds that emails may not arrive on the demo. The scanner, ticket QR page, organiser and admin pages don't change.
+- `app/demo.py` `ensure_demo_events`: the worker runs it daily at 00:30 UTC and at startup, and it does nothing when the flag is off.
+  - It reuses the seed's published event specs (`app/seed.py`).
+  - It only ever **adds** events: each sample event that has no upcoming edition gets a new one with slug `<seed slug>-e<YYYYMMDD>` (or `-2`… if that is taken). It looks only at the demo organiser's events.
+  - A transaction-scoped Postgres advisory lock serialises overlapping runs.
+  - The demo organiser is created without a password; in production any password it had is removed and its sessions end. `make seed` still refuses to run in production.
+
 ## Key flows
 
 - **Hold (D-014, D-016, D-035, D-036; `booking/service.create_hold`):**
@@ -455,7 +465,7 @@ backend/            uv project (Python 3.14)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup, hold release every 30s,
                     payment reconcile every 2 minutes, refund jobs, email delivery jobs, the 30-second
-                    email cron and the 10-minute event reminder cron)
+                    email cron, the 10-minute event reminder cron and the daily demo-events job)
   app/core/queue.py one shared ARQ pool for queueing jobs from the API
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`

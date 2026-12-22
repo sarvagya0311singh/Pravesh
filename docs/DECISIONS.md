@@ -757,3 +757,20 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 **D-077: The public site is a labelled demo** · 2026-12-23 · Accepted (planning chat)
 - The public site runs as a clearly labelled demo (`DEMO_MODE`), with sample events that stay upcoming.
 - Razorpay stays in test mode.
+
+**D-078: Milestone 12 builder choices** · 2026-12-23 · Proposed (builder, for the planning chat to review)
+- **Review fixes (D-076):**
+  - "Already ended" means `ends_at` is before the moment of the edit. Such an edit saves, but it sends no email and the preview lists no changes.
+  - The editor's preview error says "We couldn't check who would be emailed about this change, so nothing was saved. Check your connection and try again." Pressing Save again retries.
+  - `buttonVariants` is now a small function that runs the cva classes through `cn` (tailwind-merge). `Button` uses the same function.
+- **Demo mode:**
+  - `GET /api/site` returns `{"demo_mode": bool}`, public and cached for 60s. The frontend treats a failed call as "not a demo", so no page ever waits on it.
+  - The notice is a 13px muted strip with a small flask icon, above the buyer header (inside `SiteHeader`). It appears on Discover, the event page, checkout, My tickets and not found. It isn't on the ticket QR page, the scanner, account, organiser or admin pages.
+  - The payment hint sits under Pay: "This is a demo, so use Razorpay's test card or UPI details. No real money is taken." It links to `https://razorpay.com/docs/payments/payments/test-card-details`, which answered 200 on 2026-12-23 and opens in a new tab.
+  - The email caveat ("Emails may not arrive on this demo site, but your tickets are always in My tickets.") follows the confirmation's "we've emailed" line and the "Email my tickets again" success message.
+  - The demo job keeps the 5 published sample events (the seed's draft and cancelled ones are left out). It runs daily at 00:30 UTC (06:00 IST) and at worker start.
+  - New editions get the slug `<seed slug>-e<YYYYMMDD of the new start>`, with `-2` to `-9` if that is taken. They start the same number of days ahead as in the seed.
+  - Overlapping runs are serialised by `pg_advisory_xact_lock`; the unique slug is a second guard.
+  - The demo organiser (`demo-organiser@example.com`) is created with no password hash. In production, a hash it already had is removed and its sessions are deleted. In development a `make seed` password is kept, so local logins still work.
+  - The job never deletes or updates an event. Old editions stay: they show as past, and their tickets keep working.
+- **Tests:** `findBy*` now waits up to 5 seconds (`src/test/setup.ts`). Lazily loaded pages sometimes took over a second to import under the full parallel suite, which made the admin test flaky.

@@ -212,7 +212,7 @@ EVENTS: tuple[EventSpec, ...] = (
 )
 
 
-def _draw_cover(background: str, accent: str) -> bytes:
+def draw_cover(background: str, accent: str) -> bytes:
     """A flat geometric poster (a low sun over layered hills), so the demo shows the cover
     hero without shipping photos. It goes through the normal upload pipeline (D-028b)."""
     img = Image.new("RGB", (1600, 900), background)
@@ -226,7 +226,7 @@ def _draw_cover(background: str, accent: str) -> bytes:
     return buffer.getvalue()
 
 
-def _local_moment(spec: EventSpec, days: int, hour: int, minute: int) -> datetime:
+def local_moment(spec: EventSpec, days: int, hour: int, minute: int) -> datetime:
     day = datetime.now(ZoneInfo(spec.timezone)).date() + timedelta(days=days)
     return to_utc(datetime(day.year, day.month, day.day, hour, minute), spec.timezone)
 
@@ -239,7 +239,7 @@ async def _upsert_event(
         select(Event).where(Event.slug == spec.slug).options(selectinload(Event.tiers))
     )
     created = event is None
-    starts = _local_moment(spec, spec.days_ahead, *spec.start)
+    starts = local_moment(spec, spec.days_ahead, *spec.start)
     if event is None:
         event = Event(slug=spec.slug, organiser_id=organiser_id, tiers=[])
         db.add(event)
@@ -273,7 +273,7 @@ async def _upsert_event(
         tier.sort_order = order
         tier.sale_ends_at = None
         tier.sale_starts_at = (
-            _local_moment(spec, tier_spec.sale_opens_in_days, 10, 0)
+            local_moment(spec, tier_spec.sale_opens_in_days, 10, 0)
             if tier_spec.sale_opens_in_days is not None
             else None
         )
@@ -282,7 +282,7 @@ async def _upsert_event(
     if spec.cover:
         # Same key every run: the file is simply rewritten.
         key = f"covers/{event.id}/demo.webp"
-        await storage.save(key, images.process_cover(_draw_cover(*spec.cover)), "image/webp")
+        await storage.save(key, images.process_cover(draw_cover(*spec.cover)), "image/webp")
         if event.cover_image_key != key:
             event.cover_image_key = key
             await db.commit()

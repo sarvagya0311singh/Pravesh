@@ -16,6 +16,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { DateStub } from '@/components/buyer/DateStub'
 import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
+import { DemoEmailNote, DemoPaymentHint } from '@/components/demo/DemoNotices'
 import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { usePublicEvent } from '@/hooks/useCatalogue'
@@ -695,6 +696,7 @@ function OrderView({ id }: { id: string }) {
                   `Pay ${formatRupees(order.total_paise)}`
                 )}
               </Button>
+              <DemoPaymentHint />
               {tooLate && (
                 <p className="text-center text-sm text-muted-foreground">
                   Less than 30 seconds left, which isn’t enough time to pay.
@@ -832,6 +834,7 @@ function Confirmed({ order }: { order: Order }) {
         <p className="mt-6 text-center text-sm text-muted-foreground">
           Your QR {count === 1 ? 'ticket is' : 'tickets are'} ready, and we’ve emailed{' '}
           {count === 1 ? 'it' : 'them'} to you too.
+          <DemoEmailNote />
         </p>
 
         <div className="mt-4 flex flex-col gap-2">

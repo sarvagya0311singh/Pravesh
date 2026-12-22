@@ -471,3 +471,56 @@ test('a late payment whose seats had gone shows the refund', async () => {
   expect(screen.getByText(/refunding ₹998 in full/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Pay/ })).not.toBeInTheDocument()
 })
+
+// --- Demo mode (D-077) ---------------------------------------------------------------------
+
+const DEMO = { 'GET /api/site': { status: 200, body: { demo_mode: true } } }
+
+test('on the demo site the hold page links to Razorpay’s test details', async () => {
+  mockApi({
+    ...DEMO,
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order() },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+  expect(await screen.findByRole('note')).toHaveTextContent(
+    'Demo site: events aren’t real and no money is charged.',
+  )
+  const link = await screen.findByRole('link', { name: /test card or UPI details/ })
+  expect(link).toHaveAttribute(
+    'href',
+    'https://razorpay.com/docs/payments/payments/test-card-details',
+  )
+  expect(link).toHaveAttribute('target', '_blank')
+})
+
+test('on the demo site the confirmation says emails may not arrive', async () => {
+  mockApi({
+    ...DEMO,
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order({ status: 'paid' }) },
+    'GET /api/me/orders': { status: 200, body: [] },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+  expect(
+    await screen.findByText(
+      /Emails may not arrive on this demo site, but your tickets are always in My tickets/,
+    ),
+  ).toBeInTheDocument()
+})
+
+test('without demo mode there is no notice, hint or email caveat', async () => {
+  mockApi({
+    'GET /api/site': { status: 200, body: { demo_mode: false } },
+    'GET /api/auth/me': ME,
+    'GET /api/orders/o1': { status: 200, body: order({ status: 'paid' }) },
+    'GET /api/me/orders': { status: 200, body: [] },
+    'GET /api/events/gig': { status: 200, body: EVENT },
+  })
+  renderRoute('/checkout?order=o1')
+  await screen.findByRole('heading', { name: 'You’re in!' })
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  expect(screen.queryByText(/demo site/i)).not.toBeInTheDocument()
+})

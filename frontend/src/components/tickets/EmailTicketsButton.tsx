@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { Mail } from 'lucide-react'
 
+import { DemoEmailNote } from '@/components/demo/DemoNotices'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/lib/errors'
 import { emailTicketsAgain } from '@/lib/tickets'
@@ -34,7 +35,16 @@ export function EmailTicketsButton({
           send.isError ? 'text-danger' : 'text-success',
         )}
       >
-        {send.isSuccess ? send.data.message : send.isError ? errorMessage(send.error) : ''}
+        {send.isSuccess ? (
+          <>
+            {send.data.message}
+            <DemoEmailNote />
+          </>
+        ) : send.isError ? (
+          errorMessage(send.error)
+        ) : (
+          ''
+        )}
       </p>
     </div>
   )

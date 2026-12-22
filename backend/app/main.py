@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import health
+from app.api import health, site
 from app.core.config import get_settings
 from app.core.db import engine
 from app.core.errors import install_error_handlers
@@ -58,6 +58,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router)
+    app.include_router(site.router)
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(events_router)

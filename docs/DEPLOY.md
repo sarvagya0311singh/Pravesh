@@ -116,6 +116,7 @@ The `run` command builds the image the first time (a few minutes). Fill in at le
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | from step 5 |
 | `RAZORPAY_WEBHOOK_SECRET` | the second `openssl rand -hex 24` (you'll paste it into Razorpay in step 8) |
 | `TICKET_SIGNING_KEY`, `TICKET_KEY_ID` | the two lines the ticket command printed |
+| `DEMO_MODE` | `true` for the public portfolio demo (D-077). It shows a "Demo site" notice and test-payment hints, and the worker keeps 5 sample events upcoming. It only ever adds events, and the demo organiser has no password. `make seed` stays development-only. |
 
 Save a copy of `TICKET_SIGNING_KEY` in your password manager: without it, tickets already sold
 can't be checked in. Never commit `.env`.

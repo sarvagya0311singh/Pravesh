@@ -182,6 +182,28 @@ async def upsert_organiser(
     return user, created
 
 
+async def ensure_passwordless_organiser(
+    db: AsyncSession, *, email: str, name: str, organiser_name: str, strip_password: bool
+) -> User:
+    """The demo site's organiser (D-077), in the caller's transaction (no commit). It is
+    created without a password, so nobody can log in as it. With `strip_password` (in
+    production) a password set earlier is removed too, and its sessions end."""
+    user = await get_user_by_email(db, email)
+    if user is None:
+        user = User(
+            email=email.lower(), name=name, role=Role.ORGANISER, organiser_name=organiser_name
+        )
+        db.add(user)
+        await db.flush()
+    elif user.role == Role.BUYER:
+        user.role = Role.ORGANISER
+        user.organiser_name = organiser_name
+    if strip_password and user.password_hash is not None:
+        user.password_hash = None
+        await db.execute(delete(Session).where(Session.user_id == user.id))
+    return user
+
+
 async def create_or_promote_admin(
     db: AsyncSession, *, email: str, name: str | None, password: str | None
 ) -> tuple[User, bool]:

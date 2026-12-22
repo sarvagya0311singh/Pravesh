@@ -372,6 +372,14 @@ Open **Events** as an organiser and click **Dashboard** on a published event:
 
 **Admin page.** Make an admin with `make create-admin` (see "Accounts" above), log in as them and open **Admin** in the header to search users (and suspend or reactivate them), see every event, and see what needs attention (payments held for review, failed refunds, failed emails).
 
+### 11. Demo mode
+
+Set `DEMO_MODE=true` in `.env` and restart `make backend` and `make worker` (no frontend rebuild:
+the web app reads it from `GET /api/site`). Buyer pages then show "Demo site: events aren't real
+and no money is charged.", the payment step links to Razorpay's test card details, and the
+worker keeps 5 sample events upcoming. When one has passed, it adds a new edition with a new slug
+and never changes or deletes an event. This is meant for the public demo (D-077).
+
 ### Day to day
 
 - `make down` stops Postgres and Redis. Your data is kept in Docker volumes.

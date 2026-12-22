@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # The Redis fast gate in front of seat reservation (D-067). Off = every checkout goes
     # straight to Postgres (the load test measures both).
     redis_gate_enabled: bool = True
+    # The public site as a labelled demo (D-077): a notice on buyer pages, test-payment hints,
+    # and a daily job that keeps the sample events upcoming. Read by the frontend at runtime
+    # from GET /api/site.
+    demo_mode: bool = False
     media_root: Path = REPO_ROOT / "media"
 
     # Razorpay, TEST MODE ONLY (D-045). Empty = payments aren't set up: the payment

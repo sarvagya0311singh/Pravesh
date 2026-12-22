@@ -7,7 +7,9 @@ from arq import cron
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
+from app.demo import ensure_demo_events
 from app.modules.booking.jobs import release_expired_holds, resync_gate
+from app.modules.events.timeutil import now_utc
 from app.modules.identity.jobs import cleanup_expired_sessions
 from app.modules.notify.jobs import deliver_notification, send_pending_notifications
 from app.modules.payments.jobs import reconcile_payments, refund_payment
@@ -22,6 +24,12 @@ async def noop(ctx: dict[str, Any]) -> str:
     return "ok"
 
 
+async def keep_demo_events(ctx: dict[str, Any]) -> int:
+    """Daily and at startup (D-077): keep the demo site's sample events upcoming. Does
+    nothing unless DEMO_MODE is on."""
+    return await ensure_demo_events(now=now_utc())
+
+
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         noop,
@@ -33,6 +41,7 @@ class WorkerSettings:
         deliver_notification,
         send_pending_notifications,
         send_event_reminders,
+        keep_demo_events,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily at 03:00 UTC (08:30 IST), a quiet hour.
@@ -63,5 +72,7 @@ class WorkerSettings:
             run_at_startup=True,
             unique=True,
         ),
+        # Demo mode (D-077): daily at 00:30 UTC (06:00 IST) and at startup. Only adds events.
+        cron(keep_demo_events, hour={0}, minute={30}, run_at_startup=True, unique=True),
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
