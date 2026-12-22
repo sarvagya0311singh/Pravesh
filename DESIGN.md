@@ -461,6 +461,12 @@ Results take over the whole screen and are unmistakable from arm's length:
 - Vibration: one short pulse (120ms) for valid, three long pulses for anything else (where supported; iPhones don't vibrate from the web). Never rely on colour alone: the icon and the word always come with it.
 - **Installable** as "Pravesh Scanner": Lobby Black theme and background colour, and an icon of a Marquee Gold ticket stub with a Lobby Black check on Lobby Black (`frontend/public/pwa-*.png`).
 
+### Error and loading screens (Milestone 11)
+- **Error screen:** the plain "Pravesh" wordmark, then a 28px semibold heading on the page background, one Secondary Text paragraph (max ~60ch), and two 48px buttons: gold "Reload" (with a rotate icon) and secondary "Go home". They stack full-width on mobile and sit side by side from 640px.
+  - Copy: "Something went wrong" for a crash; "This page didn't load" when part of the app couldn't be downloaded. Each says what to do next.
+  - No illustrations and no red: it isn't the user's error. Technical detail appears only in development.
+- **Page loading** (lazily loaded organiser, admin and scanner pages): nothing for the first 300ms, then a centred "Loading…" in 14px Muted Text. No spinner, skeleton or shimmer.
+
 ## Content rules
 
 - **Prices:** rupees with Indian digit grouping: ₹499, ₹1,999, ₹1,00,000. Format with `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })`. Show paise only when non-zero. "Free" instead of ₹0.

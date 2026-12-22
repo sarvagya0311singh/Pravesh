@@ -5,6 +5,40 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-22 · Account B · main
+
+Milestone 11: finishing touches before deployment (four feature commits plus one CI fix).
+- **Decisions:**
+  - D-074: finish local development before deploying; the hosting choice is reopened and must cost ₹0 permanently.
+  - D-075: the builder choices, for the planning chat to review.
+- **Event emails (commit 1):**
+  - `events/service.py` detects real changes to the start, end, time zone, venue, address or city of a published event.
+  - A new change hook (`events/hooks.py`) lets tickets queue one `event_changed` email per valid ticket holder in the same transaction (ref_id `uuid5(change id, user id)`). `send_soon` runs after the commit.
+  - `POST /api/organiser/events/{id}/change-preview` and the editor's confirm dialog ("42 ticket holders will be emailed about this change.").
+  - `tickets/reminders.py` and an ARQ cron every 10 minutes queue an `event_reminder` once per buyer and start time.
+  - New HTML and text templates, and a migration for the kind CHECK. 24 tests in `tests/test_event_emails.py`.
+- **Account settings (commit 2):**
+  - `PATCH /api/me` (name; organiser name for organisers and admins; extra fields refused).
+  - `POST /api/me/password`: current password checked, sign-up rules, 5 attempts per 15 minutes per user, other sessions logged out, unused reset links retired.
+  - The account page has "Your details" and "Password" ("Set a password" for Google-only accounts). 11 backend and 5 frontend tests.
+- **Tickets and navigation (commit 3):**
+  - `POST /api/me/orders/{id}/email-tickets`: a new `ticket_resend` kind with a fresh ref_id, valid tickets only, 3 per order per hour, owner only. A migration adds the kind.
+  - `GET /api/me/tickets/{id}/calendar.ics` (`tickets/calendar.py`): RFC 5545 escaping and folding, UTC times, a stable per-event UID.
+  - The ticket page and the confirmation have the new buttons; the account page has a "Check-in" card with "Scan tickets".
+- **CI fix:** pip-audit skips CVE-2026-137940 (Pillow `ImageMath`). It has no fixed release and doesn't apply to Pravesh.
+- **Robustness (commit 4):**
+  - `ErrorScreen`, `RouteError` (the router's errorElement for every page) and `AppErrorBoundary`.
+  - The organiser, admin and scanner pages are lazy-loaded, with a quiet `PageLoading` state.
+  - Main JS bundle: 637.49 kB → 511.49 kB (190.74 → 158.78 kB gzip).
+  - Checked in a real browser that the installed scanner opens offline and that a failed page download shows the error screen.
+- **Checks:**
+  - 385 backend tests and 160 frontend tests pass, and `make e2e` passes (3 of 3).
+  - The three new migrations were run up and down.
+- **Files:**
+  - backend: `events/{hooks,inventory,router,schemas,service}.py`; `tickets/{service,router,schemas,reminders,calendar,jobs}.py`; `identity/{schemas,service,router}.py`; `notify/{models,render}.py` and the new templates; `worker.py`; two migrations; tests.
+  - frontend: `lib/{events,auth,tickets,loadErrors}.ts`; `hooks/useAuth.ts`; `components/{organiser/ChangeNoticeDialog,account/*,tickets/EmailTicketsButton,layout/{ErrorScreen,RouteError,AppErrorBoundary,PageLoading}}.tsx`; the pages; `routes.tsx`; `main.tsx`; tests.
+  - other: `.github/workflows/ci.yml`; `DESIGN.md`; docs.
+
 ## 2026-12-21 · Account B · main
 
 Windows-only development for now (docs only).

@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 10a** (the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-17.
+Status: **Milestone 11** (event change and reminder emails, account settings, ticket resend and calendar files, error screens and lazy-loaded pages; before that: the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-22.
 
 ## Tech stack
 
@@ -197,6 +197,10 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
 - `/forgot-password`, `/reset-password?token=` and `/verify-email?token=`: the auth email pages. "Forgot password?" is linked from `/login`.
 - The buyer header shows "My tickets" and "Account" when logged in. The confirmation screen links to `/tickets`.
 - A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
+- **Errors and loading (Milestone 11):**
+  - Every route sits under one `errorElement` (`components/layout/RouteError.tsx`), and `main.tsx` wraps the app in `AppErrorBoundary`.
+  - Both show `ErrorScreen`: "Something went wrong", or "This page didn't load" for a lazy file that failed to download, with "Reload" and "Go home". There is never a stack trace in production.
+  - The organiser, admin and scanner pages are lazy chunks (`routes.tsx`, `lazyPage`), with a delayed, quiet "Loading…" state.
 
 ## Booking module (Milestone 5)
 
@@ -450,8 +454,8 @@ backend/            uv project (Python 3.14)
                     dashboard and admin (Milestone 9)
   app/seed.py       `make seed` demo data (development only; composes identity and events)
   app/worker.py     ARQ WorkerSettings (noop example job, daily expired-session cleanup, hold release every 30s,
-                    payment reconcile every 2 minutes, refund jobs, email delivery jobs and the 30-second
-                    email cron)
+                    payment reconcile every 2 minutes, refund jobs, email delivery jobs, the 30-second
+                    email cron and the 10-minute event reminder cron)
   app/core/queue.py one shared ARQ pool for queueing jobs from the API
   migrations/       Alembic (async), URL taken from settings
   tests/            pytest + pytest-asyncio + httpx against real Postgres/Redis, using a separate `<db>_test`
@@ -476,5 +480,5 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Milestone 10b: the real deployment with the user (docs/DEPLOY.md). Later: cloud storage for covers
+Milestone 10b: the real deployment with the user (docs/DEPLOY.md), after the review of Milestone 11. The hosting choice is reopened: it must cost ₹0 permanently (D-074). Later: cloud storage for covers
 (S3-compatible) if the single server's volume isn't enough, and server-rendered social previews (D-031).

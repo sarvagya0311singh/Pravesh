@@ -740,3 +740,10 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - The description holds the tier, the ticket code and the ticket's link.
   - "Scan tickets" sits on the account page only, as a "Check-in" card shown when `/api/checkin/events` lists at least one event. The buyer header stays as it was at 360px.
 - **Dependency audit:** pip-audit skips only CVE-2026-137940, a Pillow `ImageMath` crash with no fixed release yet. Pravesh never calls `ImageMath`, and cover uploads other than JPEG, PNG or WebP are refused before they are decoded. Every other known vulnerability still fails the build. Remove the skip once Pillow ships a fix; Dependabot will offer the update.
+- **Robustness:**
+  - The error screen has two versions: "Something went wrong" for a crash, and "This page didn't load" when a lazily loaded file can't be downloaded (detected from the browser's error message). Both offer "Reload" (gold) and "Go home". The technical detail appears only in development.
+  - One router `errorElement` covers every page; a 404 thrown by a route shows the existing not-found page. An `AppErrorBoundary` around the whole app catches crashes outside the router.
+  - The organiser, admin and scanner pages (including `/staff/accept`) are loaded with `React.lazy`, each in its own chunk. The loading state is a "Loading…" status that appears only after 300ms, so fast loads don't flash.
+  - The service worker already precaches every file in the build, so the lazy chunks are in the precache and the installed scanner still opens offline. This was checked in a real browser: `/scan` loaded with the network off.
+  - Main JS bundle: 637.49 kB before (190.74 kB gzip), 511.49 kB after (158.78 kB gzip).
+- **Found, not changed:** `buttonVariants(...)` used directly on a link doesn't merge Tailwind classes, so the base `text-sm` beats the size's `text-base`, and link-buttons app-wide render smaller than real buttons. New link-buttons in this milestone use `Button asChild`, which merges correctly. Fixing it everywhere (wrapping `buttonVariants` in `cn`) would change many screens at once, so it is left for the planning chat to decide.

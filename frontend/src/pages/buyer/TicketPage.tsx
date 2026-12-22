@@ -7,7 +7,7 @@ import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
 import { Perforation } from '@/components/tickets/Perforation'
 import { QrCode } from '@/components/tickets/QrCode'
 import { TicketStatusLabel } from '@/components/tickets/TicketStatusLabel'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
 import { formatEventDateTime } from '@/lib/datetime'
 import { errorMessage } from '@/lib/errors'
@@ -99,14 +99,12 @@ function TicketView({ ticket }: { ticket: Ticket }) {
       )}
       <div className="mt-4 flex flex-col gap-2">
         {ticket.status === 'valid' && !event.is_past && (
-          <a
-            href={calendarUrl(ticket.id)}
-            download
-            className={buttonVariants({ variant: 'secondary', size: 'lg', className: 'w-full' })}
-          >
-            <CalendarPlus aria-hidden />
-            Add to calendar
-          </a>
+          <Button asChild variant="secondary" size="lg" className="w-full">
+            <a href={calendarUrl(ticket.id)} download>
+              <CalendarPlus aria-hidden />
+              Add to calendar
+            </a>
+          </Button>
         )}
         {ticket.status === 'valid' && !event.is_past && (
           <EmailTicketsButton orderId={ticket.order_id} />

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ScanLine } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { fetchScanEvents } from '@/lib/checkin'
 
 /** "Scan tickets", only for people who can scan at least one event (organisers of a
@@ -25,13 +25,12 @@ export function ScanSection() {
       <p className="mt-2 text-sm text-muted-foreground">
         You can check in guests at {count === 1 ? '1 event' : `${count} events`}.
       </p>
-      <Link
-        to="/scan"
-        className={buttonVariants({ variant: 'secondary', size: 'lg', className: 'mt-5 w-full' })}
-      >
-        <ScanLine aria-hidden />
-        Scan tickets
-      </Link>
+      <Button asChild variant="secondary" size="lg" className="mt-5 w-full">
+        <Link to="/scan">
+          <ScanLine aria-hidden />
+          Scan tickets
+        </Link>
+      </Button>
     </section>
   )
 }

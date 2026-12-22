@@ -1,10 +1,10 @@
 # Pravesh: progress
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Current phase
 
-**Milestone 10a (fast gate, hardening, load and end-to-end tests, production setup, README): done.** Next: Milestone 10b, deploying with the user (docs/DEPLOY.md).
+**Milestone 11 (finishing touches before deployment): done 2026-12-22.** Next: the planning chat reviews D-075 (Milestone 11 builder choices). Then Milestone 10b (deployment), which is postponed until that review (D-074); the hosting choice is reopened and must cost ₹0 permanently.
 
 ## Done
 
@@ -68,6 +68,19 @@ Last updated: 2026-12-21
   - **Production files:** Dockerfile, `docker-compose.prod.yml`, Caddy, nightly backups, `vercel.json`, `.env.production.example`. The whole stack was tested locally.
   - **CI:** pip-audit and npm audit; Dependabot.
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
+- Milestone 11: finishing touches before deployment (D-074, D-075):
+  - **Event emails:**
+    - Changing a published event's start, end, time zone or venue emails each valid ticket holder once, with the old and new values. The organiser first sees "N ticket holders will be emailed about this change."
+    - A reminder goes out in the 24 hours before the start: once per buyer, and again after a reschedule. Buyers who bought in the last 24 hours before the start are skipped.
+  - **Account settings:** edit the name and organiser name, and change the password (current password needed, rate limited, other devices logged out). Google-only accounts get "Set a password".
+  - **Tickets:**
+    - "Email my tickets again", at most 3 per order an hour;
+    - "Add to calendar" (an .ics file);
+    - "Scan tickets" on the account page for door staff and organisers.
+  - **Robustness:**
+    - a friendly error screen for crashes and failed page loads;
+    - the organiser, admin and scanner pages are lazy-loaded: the main JS bundle went from 637 kB to 511 kB (191 to 159 kB gzipped);
+    - the installed scanner still opens offline.
 - Milestone 4: public catalogue API (listing with filters, search and cursor pages; event page by slug with owner preview of drafts), the Discover page, the marquee event page with ticket stubs and the 4-ticket limit, login-and-return booking, a checkout placeholder, and `make seed` demo data (D-030 to D-033).
 
 ## Next steps (checklist)
@@ -79,7 +92,10 @@ All pre-deploy checks are complete (2026-12-20).
 - [x] **One real Razorpay test payment locally:** done 2026-12-20 by the user on Windows. A test-mode card payment was confirmed, the ticket was issued, and the ticket email was written to `outbox/`.
 - [x] **Check-in scanner:** done 2026-12-20 by the user on Windows with manual code entry: "Valid", then "Already used". Camera scanning on a real phone (README "Check-in scanner", through a cloudflared tunnel) is still untried; only a fake camera in headless Chromium has been tested.
 
-### Deployment (Milestone 10b, with the user)
+### Deployment (Milestone 10b, with the user; postponed until Milestone 11 is reviewed, D-074)
+
+The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Free is the leading option, not final.
+
 
 - [ ] Create the accounts:
   - **a server:** Oracle Cloud Always Free (Ampere A1 VM, Ubuntu 24.04) or any small VPS with a public IPv4, ports 80 and 443 open;
@@ -89,6 +105,7 @@ All pre-deploy checks are complete (2026-12-20).
 - [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6).
 - [ ] Run the smoke-test checklist in DEPLOY.md.
 - [ ] Put the live URL in the README.
+- [ ] Backups are only stored on the server itself; add an off-server copy before going live.
 
 ### Later
 
@@ -96,6 +113,8 @@ All pre-deploy checks are complete (2026-12-20).
 - [ ] TypeScript 7: pinned to 6.0 until typescript-eslint supports 7.
 - [ ] Open Graph preview tags for event pages (need server rendering, D-031).
 - [ ] Google sign-in credentials: follow README "Set up Google sign-in", put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and try a real Google login (only the mocked flow is tested).
+- [ ] Remove the pip-audit skip for CVE-2026-137940 (Pillow `ImageMath`; doesn't apply to Pravesh) once Pillow ships a fix (D-075).
+- [ ] Decide whether to fix link-buttons app-wide: `buttonVariants` on links renders 14px instead of 16px (D-075, "Found, not changed").
 - [ ] Look again at the 4 moderate npm advisories (build-time only, through vite-plugin-pwa) when Dependabot offers an update.
 - [ ] Stretch goals from `docs/PROJECT.md`: offline scanning, seat maps, waitlist, Apple/Google Wallet passes, resale, AI-written descriptions. Cloud storage for covers only if the server's `media` volume isn't enough (D-066).
 
@@ -110,7 +129,8 @@ All pre-deploy checks are complete (2026-12-20).
 7. QR tickets + email: **done 2026-12-16**
 8. Check-in scanner PWA: **done 2026-12-16**
 9. Organiser dashboard + refunds + CSV export: **done 2026-12-16**
-10. Tests, k6 load test, CI, deployment, README: **10a done 2026-12-17**; 10b (going live) next
+10. Tests, k6 load test, CI, deployment, README: **10a done 2026-12-17**; 10b (going live) after Milestone 11's review
+11. Finishing touches before deployment (event emails, account settings, ticket extras, robustness): **done 2026-12-22**
 
 ## Open questions
 
@@ -120,7 +140,8 @@ All pre-deploy checks are complete (2026-12-20).
 ## Development notes
 
 - Existing local `.env` files need the lines from `.env.example` (ports, auth, storage, holds, Razorpay test keys, email and ticket settings; most are optional in development). `REDIS_GATE_ENABLED` defaults to true.
-- Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, sends refunds, and sends (or writes to `outbox/`) every email.
+- Run the worker (`make worker`) in development too: it keeps hold counts tidy, confirms payments whose webhook didn't arrive, sends refunds, sends event reminders, and sends (or writes to `outbox/`) every email.
+- `make e2e` needs Chromium's system libraries. On a fresh WSL install, run `cd e2e && sudo npx playwright install-deps chromium` once.
 - Without `RESEND_API_KEY`, emails are written to `outbox/` (open the `.html` files).
 - Each development machine has its own ticket signing key (`.ticket-signing-key`, D-053), so tickets made on one machine show "Not a valid ticket" on the other. To share one, run `make ticket-key` and put `TICKET_SIGNING_KEY` and `TICKET_KEY_ID` in `.env` on both.
 - A Razorpay webhook through a tunnel is optional in development: verify usually confirms at once and the reconcile cron within about 2 minutes. Without refund webhooks, a refund that fails later only shows up if Razorpay tells us, so subscribe to them in production.
