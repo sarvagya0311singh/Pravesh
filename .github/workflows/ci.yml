@@ -57,7 +57,11 @@ jobs:
         # pip-audit has no severity levels: any known vulnerability fails the build.
         run: |
           uv export --format requirements-txt --no-hashes --no-emit-project -q > /tmp/requirements.txt
-          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt
+          # CVE-2026-137940 (Pillow ImageMath divide by -1) has no fixed release yet and doesn't
+          # apply: we never call ImageMath, and covers other than JPEG/PNG/WebP are refused
+          # before decoding (D-075). Remove the ignore when Pillow ships a fix.
+          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt \
+            --ignore-vuln CVE-2026-137940
 
   frontend:
     name: Frontend (eslint, prettier, tsc, vitest, build)

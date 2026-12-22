@@ -739,3 +739,4 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - The UID is `event-<event id>@pravesh`: one entry per event, which a second download after a reschedule updates.
     - The description holds the tier, the ticket code and the ticket's link.
   - "Scan tickets" sits on the account page only, as a "Check-in" card shown when `/api/checkin/events` lists at least one event. The buyer header stays as it was at 360px.
+- **Dependency audit:** pip-audit skips only CVE-2026-137940, a Pillow `ImageMath` crash with no fixed release yet. Pravesh never calls `ImageMath`, and cover uploads other than JPEG, PNG or WebP are refused before they are decoded. Every other known vulnerability still fails the build. Remove the skip once Pillow ships a fix; Dependabot will offer the update.
