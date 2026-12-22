@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { BookCta } from '@/components/buyer/BookCta'
 import { DateStub } from '@/components/buyer/DateStub'
+import { DemoBanner } from '@/components/demo/DemoNotices'
 import { EventHero } from '@/components/buyer/EventHero'
 import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
@@ -97,6 +98,8 @@ function EventView({ event }: { event: PublicEvent }) {
   return (
     <div className="min-h-dvh">
       <SiteHeader className="max-lg:hidden" />
+      {/* Phones have no header here; the strip sits above the hero, clear of its buttons. */}
+      <DemoBanner className="lg:hidden" />
       <div className="mx-auto lg:max-w-[1120px] lg:px-5 lg:pt-6">
         <EventHero
           title={event.title}

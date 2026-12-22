@@ -758,7 +758,7 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - The public site runs as a clearly labelled demo (`DEMO_MODE`), with sample events that stay upcoming.
 - Razorpay stays in test mode.
 
-**D-078: Milestone 12 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
+**D-078: Milestone 12 builder choices** · 2026-12-22 · Accepted (builder; approved by the planning chat in D-079, with fixes)
 - **Review fixes (D-076):**
   - "Already ended" means `ends_at` is before the moment of the edit. Such an edit saves, but it sends no email and the preview lists no changes.
   - The editor's preview error says "We couldn't check who would be emailed about this change, so nothing was saved. Check your connection and try again." Pressing Save again retries.
@@ -811,3 +811,21 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - The image is the event hero's marquee from DESIGN.md: spotlights, a gold frame with bulbs, "Pravesh" in Playfair with the bulb glow, and the velvet curtain with its gold stage edge. `make screenshots` draws it with the app's own fonts.
   - It is excluded from the service-worker precache.
 
+
+**D-079: Review of D-078** · 2026-12-22 · Accepted (planning chat)
+- D-078 is approved, with these fixes (Milestone 12.1):
+  - the demo notice must also show on the mobile event page;
+  - the seed's venue names and street addresses are replaced with invented ones (the cities stay);
+  - production runs migrations in a one-shot `migrate` service before the API and worker start;
+  - `deploy/pull-backup.sh` keeps off-server backups;
+  - DEPLOY.md gets corrections for Oracle;
+  - the screenshot data no longer depends on the time of day.
+
+**D-080: Milestone 12.1 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
+- **Demo notice on phones:** the event page renders `DemoBanner` itself with `lg:hidden`, in the normal flow above the hero, so it pushes the hero down instead of covering the back and share buttons. Desktop still gets it from `SiteHeader`.
+- **Invented venues:** The Chuckle Cellar (Mumbai), Moonlit Ramparts Amphitheatre (Jodhpur), Neem Tree Courtyard (Bengaluru), Red Earth Pottery Loft (Pune), Peacock Feather Theatre (New Delhi), Monsoon Reel Cafe (Kochi) and Sandpiper Beach Stage (Goa), with invented street addresses. A web search of each name with its city found no real venue of that name. Tests reuse the same seven names, so no unchecked name is in the repo. The real "Jai Pol gate" tier note became "the east gate". The event titles stay ("Sufi Nights at the Fort" names no real fort).
+- **Migrations:** the `migrate` service reuses the app's YAML anchor (same image, env and volumes) with `restart: "no"` and no healthcheck; `api` and `worker` also keep waiting for healthy Postgres and Redis.
+- **Off-server backup, read-only on the server:** `pull-backup.sh` streams `pg_dump` over SSH instead of calling `pravesh-backup now`, because that would overwrite tonight's file and its rotation could delete the oldest nightly backup. Covers are read with `tar` from the api container, so no volume names are hard-coded. The dump is checked with a local `pg_restore --list` (from `postgresql-client`, or the `postgres:19-alpine` image through Docker Desktop) and must contain the `events` and `alembic_version` tables; the archive must list with `tar -t`. A failed run writes `LAST_RUN_FAILED.txt`, which matters when Task Scheduler runs it unattended. `BatchMode=yes` makes a missing SSH key fail instead of waiting for a password. Rotation only counts finished `pravesh-YYYYMMDD-HHMMSS` folders. It refuses a folder inside the repo.
+- **Weekly runs:** Windows Task Scheduler calling `wsl.exe` (free, already there), or a calendar reminder. Nothing runs on a server or a third-party service.
+- **Oracle:** 1 OCPU and 4 GB, as asked; DEPLOY.md step 11 suggests 3 GB (not below 2 GB) when memory stays under 25%. Facts are checked against Oracle's Always Free resources, Free Tier and Managing Regions pages; the Free Tier FAQ refused automated access, so it isn't cited.
+- **Screenshots:** "tonight's" show is sold while still days away, then moved to an evening slot (6 PM to 10 PM local; an earlier day's slot covers the small hours) where the check-in window is open, so the scanner says "Valid" at any hour. Checked for every minute of the day.

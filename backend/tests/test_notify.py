@@ -272,7 +272,7 @@ async def test_ticket_email_has_codes_qr_images_and_the_local_time(
         assert image.content_type == "image/png"
     assert "/tickets" in message.html
     assert "View your tickets" in message.html
-    assert "The Habitat" in message.html
+    assert "The Chuckle Cellar" in message.html
 
 
 def test_event_time_is_shown_in_the_event_time_zone() -> None:

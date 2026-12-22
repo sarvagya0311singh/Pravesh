@@ -93,8 +93,8 @@ async def run_reminders(now: datetime | None = None) -> int:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("venue_name", "NCPA"),
-        ("venue_address", "Nariman Point"),
+        ("venue_name", "Peacock Feather Theatre"),
+        ("venue_address", "3 Inkpot Marg"),
         ("city", "Pune"),
         ("timezone", "Asia/Dubai"),
     ],
@@ -129,7 +129,7 @@ async def test_a_new_start_time_shows_old_and_new_in_the_event_zone() -> None:
     starts = next(c for c in payload["changes"] if c["field"] == "starts")
     assert starts["old"].endswith("IST") and starts["new"].endswith("IST")
     assert starts["old"] != starts["new"]
-    assert payload["event"]["venue_name"] == "The Habitat"
+    assert payload["event"]["venue_name"] == "The Chuckle Cellar"
     assert payload["tickets_url"].endswith("/tickets")
     message = render.build(
         CHANGED, payload, render.Contact("x@example.com", "Asha"), idempotency_key="k"
@@ -192,7 +192,7 @@ async def test_buyers_with_only_void_tickets_are_not_emailed() -> None:
         )
         await db.commit()
 
-    await change(event, venue_name="NCPA")
+    await change(event, venue_name="Peacock Feather Theatre")
 
     assert [n.user_id for n in await emails(CHANGED)] == [keeper]
 
@@ -202,13 +202,13 @@ async def test_two_separate_changes_send_two_emails() -> None:
     (buyer,) = await make_users(1)
     await buy(event, tier, buyer)
 
-    await change(event, venue_name="NCPA")
-    await change(event, venue_name="Jio World Centre")
+    await change(event, venue_name="Peacock Feather Theatre")
+    await change(event, venue_name="Monsoon Reel Cafe")
 
     sent = await emails(CHANGED)
     assert len(sent) == 2
     assert sent[0].ref_id != sent[1].ref_id
-    assert [c["new"] for c in (sent[1].payload or {})["changes"]] == ["Jio World Centre"]
+    assert [c["new"] for c in (sent[1].payload or {})["changes"]] == ["Monsoon Reel Cafe"]
 
 
 async def test_a_change_that_rolls_back_queues_no_email() -> None:
@@ -219,7 +219,9 @@ async def test_a_change_that_rolls_back_queues_no_email() -> None:
     async with SessionLocal() as db:
         actor = events_service.Actor(id=event.organiser_id, is_admin=False)
         loaded = await events_service.get_event(db, event.id, actor, write=True)
-        await events_service.apply_update(db, loaded, EventUpdate(venue_name="NCPA"))
+        await events_service.apply_update(
+            db, loaded, EventUpdate(venue_name="Peacock Feather Theatre")
+        )
         await db.rollback()
 
     assert await emails(CHANGED) == []
@@ -283,7 +285,7 @@ async def test_one_reminder_per_buyer_with_their_ticket_count() -> None:
     message = render.build(
         REMINDER, sent[a], render.Contact("x@example.com", "Asha"), idempotency_key="k"
     )
-    assert "3 tickets" in message.text and "The Habitat" in message.text
+    assert "3 tickets" in message.text and "The Chuckle Cellar" in message.text
     assert "/tickets" in message.html
 
 
@@ -407,11 +409,13 @@ async def test_an_event_that_already_ended_sends_and_previews_nothing(
         await db.commit()
 
     url = f"/api/organiser/events/{event.id}"
-    preview = await organiser.post(f"{url}/change-preview", json={"venue_name": "NCPA"})
+    preview = await organiser.post(
+        f"{url}/change-preview", json={"venue_name": "Peacock Feather Theatre"}
+    )
     assert preview.status_code == 200, preview.text
     assert preview.json()["changes"] == []
 
-    saved = await organiser.patch(url, json={"venue_name": "NCPA"})
+    saved = await organiser.patch(url, json={"venue_name": "Peacock Feather Theatre"})
     assert saved.status_code == 200
-    assert saved.json()["venue_name"] == "NCPA"  # the edit itself still saves
+    assert saved.json()["venue_name"] == "Peacock Feather Theatre"  # the edit itself still saves
     assert await emails(CHANGED) == []

@@ -20,12 +20,27 @@ Commands in grey boxes run **on the server** unless the step says otherwise.
 ## 1. Create the server
 
 **Oracle Cloud (Always Free).**
-1. Sign up at [cloud.oracle.com](https://cloud.oracle.com). A card is needed to verify you, but
-   Always Free resources are never charged.
+1. Sign up at [cloud.oracle.com](https://cloud.oracle.com). A card is needed to verify you; it
+   isn't charged unless you upgrade the account.
+   - **Choose the home region carefully: it can't be changed later**, and Always Free servers can
+     only be created there ([Managing Regions](https://docs.oracle.com/en-us/iaas/Content/Identity/regions/managingregions.htm),
+     [Free Tier](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm)). Pick the
+     one closest to your users, for example India West (Mumbai) or India South (Hyderabad).
+   - **Stay on the free plan.** When the 30-day trial ends, the account keeps its Always Free
+     resources. Don't upgrade to Pay As You Go: a paid account is charged for anything above the
+     Always Free limits, so one wrong click (a bigger shape, an extra volume) would cost money.
 2. **Compute → Instances → Create instance.**
    - Image: **Ubuntu 24.04** (or newer).
-   - Shape: **Ampere (VM.Standard.A1.Flex)**, 2 OCPUs and 12 GB memory, which is within Always
-     Free. If Ampere is "out of capacity", try another availability domain, or later.
+   - Shape: **Ampere (VM.Standard.A1.Flex)** with **1 OCPU and 4 GB memory**. That's well within
+     Always Free (up to 2 OCPUs and 12 GB in total) and plenty for Pravesh.
+     **Why not the full 12 GB?** Oracle may reclaim an Always Free server it considers idle: one
+     whose CPU (95th percentile), network and memory use all stay below 20% for 7 days (the
+     memory rule applies to Ampere only). Pravesh at rest uses under 1 GB, so on 12 GB memory
+     would sit near 8%; on 4 GB it stays above 20%, which keeps the server from looking idle
+     ([Always Free resources, "Idle Compute Instances"](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)).
+   - Free servers are sometimes **out of stock**: an "out of host capacity" error means there are
+     no free Ampere servers in your region right now. Try another availability domain, or try
+     again later (some people need a few days); don't upgrade the account to get around it.
    - Networking: keep "Assign a public IPv4 address" on.
    - SSH keys: upload your public key (`~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519`).
 3. Note the instance's **public IP**, for example `203.0.113.7`.
@@ -135,9 +150,13 @@ first lines of `docker compose -f docker-compose.prod.yml logs api` say which se
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml run --rm api alembic upgrade head      # create the tables
-docker compose -f docker-compose.prod.yml ps                                      # api should be "healthy"
+docker compose -f docker-compose.prod.yml ps -a      # migrate "Exited (0)", api "healthy"
 ```
+
+You don't run the migrations yourself: every `up` first runs the one-shot **`migrate`** service
+(`alembic upgrade head`), and the API and the worker start only after it has finished
+successfully. If a migration fails, they don't start; `docker compose -f docker-compose.prod.yml
+logs migrate` shows why.
 
 Check it from your laptop: `curl https://203-0-113-7.sslip.io/api/health` answers
 `{"status":"ok"}`. The first request can take a few seconds while Caddy gets the certificate.
@@ -192,14 +211,27 @@ On `https://pravesh.vercel.app`:
       again → **Already used**.
 - [ ] Dashboard: refund the order → the buyer gets the refund email; the order ends up "Refunded".
 - [ ] `docker compose -f docker-compose.prod.yml exec backup pravesh-backup now` writes a backup.
+- [ ] On your computer, `deploy/pull-backup.sh ubuntu@203.0.113.7` saves an off-server copy.
+
+## 11. A day later: check the memory use
+
+Oracle may reclaim an Always Free server that looks idle (step 1), and memory is the easiest of its
+three measures to keep above 20%. After the server has run for a day:
+
+1. In the Oracle console: **Compute → Instances → your instance → Monitoring** (Metrics), and
+   look at **Memory utilization** for the last 24 hours. On the server, `free -m` gives the same
+   picture right now ("used" divided by "total").
+2. If it stays **under 25%**, lower the memory so the same use is a bigger share: **Edit →
+   Edit shape**, keep 1 OCPU and set the memory to **3 GB** (the server restarts; Docker starts
+   Pravesh again by itself). Don't go below 2 GB.
+3. Check again a day later.
 
 ## Updating to a new version
 
 ```bash
 cd ~/pravesh
 git pull
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml run --rm api alembic upgrade head
+docker compose -f docker-compose.prod.yml up -d --build   # runs new migrations first, then restarts
 ```
 
 Vercel redeploys the frontend by itself on every push to `main`. Look at the logs with
@@ -217,8 +249,8 @@ $C exec backup pravesh-backup now                  # make one now
 $C cp backup:/backups/pravesh-2026-12-17.dump .     # copy one off the container (then scp it home)
 ```
 
-Backups on the same server don't survive losing the server, so copy one home now and then:
-`scp ubuntu@203.0.113.7:~/pravesh/pravesh-2026-12-17.dump .`
+Backups on the same server don't survive losing the server: copy them home every week (next
+section).
 
 **Restore a backup.** This replaces everything in the database with the backup's contents, so
 make a fresh backup first:
@@ -233,6 +265,57 @@ $C start api worker
 
 To restore a file from your laptop, copy it in first:
 `$C cp pravesh-2026-12-17.dump backup:/backups/`.
+
+### Off-server backups (weekly, from your own computer)
+
+`deploy/pull-backup.sh` runs on **your computer** (Windows: inside WSL), not on the server. It
+connects over SSH, streams a fresh database dump and the `media` volume (event covers) into a new
+folder such as `~/pravesh-backups/pravesh-20270103-100000/`, checks that the dump can be read and
+the archive unpacked, and keeps the newest 14 folders. It only reads on the server: nothing there
+is written, changed or deleted. If any step fails it prints `BACKUP FAILED …`, exits with an
+error, removes the half-finished folder and leaves `LAST_RUN_FAILED.txt` in `~/pravesh-backups`
+until a later run succeeds.
+
+```bash
+# on your computer, in WSL, from the repo (once: sudo apt install postgresql-client, or keep
+# Docker Desktop running; the script needs one of them to check the dump)
+deploy/pull-backup.sh ubuntu@203.0.113.7
+```
+
+Options: `BACKUP_DIR` (default `~/pravesh-backups`; it refuses a folder inside the repo), `KEEP`
+(default 14), `SSH_OPTS` (for example `-i ~/.ssh/oracle`).
+
+**Run it every week.** Either put a weekly reminder in your calendar, or let Windows run it:
+**Task Scheduler → Create Basic Task →** Weekly (for example Sunday 10:00) **→ Start a program**,
+program `wsl.exe`, arguments:
+
+```
+-e bash -lc "~/pravesh/deploy/pull-backup.sh ubuntu@203.0.113.7 >> ~/pravesh-backups/pull.log 2>&1"
+```
+
+(Use the path of your clone, and an SSH key without a passphrase or one loaded in an agent, so it
+can run without asking.) Your computer must be on at that time; under the task's settings, tick
+"Run task as soon as possible after a scheduled start is missed". Look at `pull.log`, or for
+`LAST_RUN_FAILED.txt`, now and then.
+
+**Keep `.env` and the ticket key safe separately.** The backup doesn't contain the server's
+`.env`. Save its contents in a password manager, and especially **`TICKET_SIGNING_KEY`**: without
+the same key, restored tickets' QR codes stop scanning. Update the saved copy whenever you change
+`.env`.
+
+**Restore from a pulled backup** (onto the same or a new server, after step 7):
+
+```bash
+# on your computer
+scp ~/pravesh-backups/pravesh-20270103-100000/{database.dump,media.tar.gz} ubuntu@203.0.113.7:~/
+# on the server
+cd ~/pravesh && C="docker compose -f docker-compose.prod.yml"
+$C exec -T api tar -C /data/media -xzf - < ~/media.tar.gz        # covers back in place
+$C cp ~/database.dump backup:/backups/restore.dump
+$C stop api worker                                                 # nobody writes during the restore
+$C exec backup sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$PGDATABASE" /backups/restore.dump'
+$C start api worker
+```
 
 ## If something goes wrong
 

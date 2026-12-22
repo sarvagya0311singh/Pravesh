@@ -6,7 +6,8 @@ Run by e2e/screens/ through stack/cli.sh, while the e2e API is up:
 
 It refuses to run unless APP_ENV=test (whose database name must end in _e2e or _test). It:
 1. creates the demo events with the real demo-mode job (app/demo.py), plus one demo event
-   tonight, so the scanner can show "Valid";
+   "tonight", always an evening show (6 PM to 10 PM) with check-in open, whatever time it runs,
+   so the scanner can show "Valid";
 2. gives the demo organiser a throwaway password (e2e only) so the tests can log in;
 3. creates a few fictional buyers who pay through the real HTTP path, using the e2e fake
    Razorpay. Then it spreads the payment times over the last days, so the dashboard chart
@@ -20,7 +21,8 @@ import json
 import os
 import sys
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.getcwd())  # run from backend/
 
@@ -33,9 +35,10 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal, engine
 from app.modules.booking.models import Order, OrderStatus
 from app.modules.events.models import Event
-from app.modules.events.timeutil import now_utc
+from app.modules.events.timeutil import now_utc, to_utc
 from app.modules.identity import service as identity
 from app.modules.identity.security import hash_password_async
+from app.modules.tickets import checkin
 from app.modules.tickets.models import Ticket
 
 PASSWORD = "e2e only, not a real password"  # the e2e database is emptied on every run
@@ -49,6 +52,44 @@ BUYERS = [
 ]
 
 
+TONIGHT_LENGTH = timedelta(hours=3)
+EVENING_SLOTS = (
+    (19, 30),
+    (20, 0),
+    (19, 0),
+    (20, 30),
+    (18, 30),
+    (21, 0),
+    (18, 0),
+    (21, 30),
+    (22, 0),
+)
+RUN_MARGIN = timedelta(minutes=20)  # the shots take a minute or two; leave room either side
+
+
+def evening_start(now: datetime, timezone: str) -> datetime:
+    """An evening start (6 PM to 10 PM local) for "tonight's" show, whatever the time of day the
+    screenshots run, chosen so the check-in window (12 hours before the start until 6 hours after
+    the end, tickets/checkin.py) is open now and the scanner shows "Valid". Earlier days' slots
+    cover the small hours; a future start is preferred, then the nearest."""
+    today = now.astimezone(ZoneInfo(timezone)).date()
+    candidates = []
+    for days in (0, -1, 1):
+        day = today + timedelta(days=days)
+        for hour, minute in EVENING_SLOTS:
+            start = to_utc(datetime(day.year, day.month, day.day, hour, minute), timezone)
+            if (
+                start - checkin.OPENS_BEFORE_START + RUN_MARGIN
+                <= now
+                <= start + TONIGHT_LENGTH + checkin.CLOSES_AFTER_END - RUN_MARGIN
+            ):
+                candidates.append(start)
+    if not candidates:
+        raise SystemExit("No evening slot has check-in open right now; this shouldn't happen.")
+    upcoming = [c for c in candidates if c > now + RUN_MARGIN]
+    return min(upcoming) if upcoming else max(candidates)
+
+
 async def setup_events() -> tuple[uuid.UUID, uuid.UUID]:
     """The demo events, and one more tonight. Returns (the dashboard event, tonight's)."""
     await demo.ensure_demo_events(now=now_utc())
@@ -59,12 +100,9 @@ async def setup_events() -> tuple[uuid.UUID, uuid.UUID]:
         organiser.email_verified = True
 
         spec = next(s for s in demo.published_specs() if "stand-up" in s.slug)
+        # Sold while it is still days away; moved to an evening slot after the sale (below).
         tonight = demo.new_edition(spec, organiser.id, now_utc())
-        # An hour or so from now, on the half hour, so the door is already open.
-        soon = now_utc().replace(second=0, microsecond=0) + timedelta(hours=1)
-        start = soon + timedelta(minutes=(30 - soon.minute % 30) % 30)
         tonight.slug = f"{spec.slug}-tonight"
-        tonight.starts_at, tonight.ends_at = start, start + timedelta(hours=spec.hours)
         for tier in tonight.tiers:
             tier.sale_starts_at = None
         db.add(tonight)
@@ -144,6 +182,13 @@ async def main() -> None:
     # Asha's ticket for tonight: shown with its QR, then scanned "Valid".
     tonight_order = await asyncio.to_thread(buy, api, origin, BUYERS[0][1], tonight, 2, 0)
     async with SessionLocal() as db:
+        start = evening_start(now_utc(), tonight.timezone)
+        await db.execute(
+            update(Event)
+            .where(Event.id == tonight.id)
+            .values(starts_at=start, ends_at=start + TONIGHT_LENGTH)
+        )
+        await db.commit()
         ticket_id = await db.scalar(
             select(Ticket.id)
             .where(Ticket.order_id == uuid.UUID(tonight_order))

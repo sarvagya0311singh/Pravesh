@@ -4,7 +4,7 @@ Last updated: 2026-12-22
 
 ## Current phase
 
-**Milestone 12 (demo mode and final polish): done 2026-12-22.** Next: the planning chat reviews D-078 (Milestone 12 builder choices). Then Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
+**Milestone 12.1 (last fixes before deployment): done 2026-12-22.** Next: the planning chat reviews D-080 (Milestone 12.1 builder choices). Then Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
 
 ## Done
 
@@ -68,6 +68,13 @@ Last updated: 2026-12-22
   - **Production files:** Dockerfile, `docker-compose.prod.yml`, Caddy, nightly backups, `vercel.json`, `.env.production.example`. The whole stack was tested locally.
   - **CI:** pip-audit and npm audit; Dependabot.
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
+- Milestone 12.1: last fixes before deployment (D-079, D-080):
+  - the demo notice also shows on the mobile event page, above the hero; an e2e check at 390px covers Discover, event, checkout, My tickets (notice shown) and the ticket QR page and scanner (not shown);
+  - every seed venue and street address is invented (cities stay real), and so are the ones in tests;
+  - production runs migrations in a one-shot `migrate` service before the API and worker start; tested with the full production stack on an empty database (5 upcoming demo events with working covers; a second `up` adds no duplicates);
+  - `deploy/pull-backup.sh` pulls a fresh database dump and the media volume to your own computer over SSH, checks them and keeps 14 copies; restoring into an empty database tested;
+  - DEPLOY.md: 1 OCPU and 4 GB on Oracle (and why), a memory check after a day, the home region, out-of-stock servers, staying on the free plan, weekly off-server backups;
+  - the screenshot data shows an evening show whatever time it runs.
 - Milestone 12: demo mode and final polish (D-076, D-077, D-078):
   - **Review fixes:**
     - no "event changed" email or preview for an event that had already ended;
@@ -112,12 +119,13 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
   - **Vercel:** sign in with GitHub; a project with root directory `frontend`, after putting the server's sslip.io hostname in `frontend/vercel.json`;
   - **Razorpay test webhook:** test API keys, plus a webhook to `https://<server>/api/payments/webhook` with a secret and the events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed` and `refund.failed`;
   - **Resend:** an account and an API key (without a domain it only delivers to the Resend account's own address).
-- [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6).
+- [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6), and step 11 a day later (memory check).
 - [ ] Run the smoke-test checklist in DEPLOY.md.
 - [ ] Set `DEMO_MODE=true` in the server's `.env` (D-077) and check that the worker created 5 upcoming sample events.
 - [ ] Check the share preview: the live page's `og:image` must start with `https://` (DEPLOY.md step 4; set `SITE_URL` for a custom domain).
 - [ ] Put the live URL in the README.
-- [ ] Backups are only stored on the server itself; add an off-server copy before going live.
+- [ ] Save `.env` (especially `TICKET_SIGNING_KEY`) in a password manager.
+- [ ] Run `deploy/pull-backup.sh` once from your computer, then weekly (DEPLOY.md "Off-server backups"). Not yet tried against a real server: SSH itself, Docker permissions for the `ubuntu` user and Windows Task Scheduler.
 
 ### Later
 
@@ -133,7 +141,6 @@ Ideas from the Milestone 12 visual check (not done, because they would be redesi
 - [ ] Open Graph preview tags for event pages (need server rendering, D-031).
 - [ ] Google sign-in credentials: follow README "Set up Google sign-in", put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and try a real Google login (only the mocked flow is tested).
 - [ ] Remove the pip-audit skip for CVE-2026-137940 (Pillow `ImageMath`; doesn't apply to Pravesh) once Pillow ships a fix (D-075).
-- [ ] Decide whether to fix link-buttons app-wide: `buttonVariants` on links renders 14px instead of 16px (D-075, "Found, not changed").
 - [ ] Look again at the 4 moderate npm advisories (build-time only, through vite-plugin-pwa) when Dependabot offers an update.
 - [ ] Stretch goals from `docs/PROJECT.md`: offline scanning, seat maps, waitlist, Apple/Google Wallet passes, resale, AI-written descriptions. Cloud storage for covers only if the server's `media` volume isn't enough (D-066).
 

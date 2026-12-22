@@ -5,13 +5,17 @@ import { RAZORPAY_TEST_DETAILS_URL } from '@/lib/site'
 import { cn } from '@/lib/utils'
 
 /** The slim strip above the buyer header on the demo site (D-077). Calm on purpose: it
- * informs, it doesn't warn. Not shown on the scanner or the ticket QR page. */
-export function DemoBanner() {
+ * informs, it doesn't warn. Not shown on the scanner or the ticket QR page. The mobile event
+ * page has no header, so it shows the strip on its own above the hero (D-079). */
+export function DemoBanner({ className }: { className?: string }) {
   if (!useDemoMode()) return null
   return (
     <p
       role="note"
-      className="flex items-center justify-center gap-2 border-b border-border bg-card px-5 py-2 text-center text-[13px] leading-[1.4] text-muted-foreground"
+      className={cn(
+        'flex items-center justify-center gap-2 border-b border-border bg-card px-5 py-2 text-center text-[13px] leading-[1.4] text-muted-foreground',
+        className,
+      )}
     >
       <FlaskConical aria-hidden className="size-4 shrink-0" />
       Demo site: events aren’t real and no money is charged.

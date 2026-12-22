@@ -46,7 +46,7 @@ Browser ──► Vercel (static build; /api/*, /media/* rewritten) ──► Ca
                                                                     ├── /api/*   ──► api:8000 (uvicorn, 2 workers)
                                                                     └── /media/* ──► media volume (read-only)
 Razorpay webhooks ──► Caddy ──► api
-Docker Compose (docker-compose.prod.yml): caddy, api, worker, postgres, redis, backup
+Docker Compose (docker-compose.prod.yml): migrate (one-shot), caddy, api, worker, postgres, redis, backup
 Named volumes: pgdata, redisdata, media, backups, caddy_data, caddy_config. Only Caddy publishes ports.
 ```
 
@@ -57,8 +57,15 @@ Named volumes: pgdata, redisdata, media, backups, caddy_data, caddy_config. Only
 - uvicorn runs with `--proxy-headers --forwarded-allow-ips=*`: port 8000 isn't published, so only
   Caddy can reach it. Caddy trusts `X-Forwarded-For` from any proxy because Vercel's addresses
   aren't fixed (D-071).
+- Every `up` first runs the one-shot `migrate` service (`alembic upgrade head`, same image); `api`
+  and `worker` depend on it with `service_completed_successfully`, so the worker's startup jobs
+  (such as the demo events) never meet a database without tables (D-079).
 - The `backup` service (`deploy/backup.sh`) runs `pg_dump -Fc` daily at `BACKUP_HOUR_UTC` (21) and
   keeps the newest `BACKUP_KEEP` (7) files in the `backups` volume.
+- Off-server copies: `deploy/pull-backup.sh`, run from the owner's computer, streams `pg_dump`
+  (from the postgres container) and a tar of the media volume (from the api container) over SSH
+  into a dated local folder, checks both (pg_restore --list, tar -t, SHA256SUMS) and keeps 14.
+  It writes nothing on the server (D-080).
 - Security headers: HSTS and friends from Caddy on API responses (`deploy/Caddyfile`), and a CSP that
   allows Razorpay Checkout plus the same headers from Vercel (`frontend/vercel.json`).
 
@@ -399,7 +406,8 @@ Frontend:
 ## Demo mode (Milestone 12, D-077, D-078)
 
 - `DEMO_MODE` (default false) is read by the frontend at runtime from `GET /api/site` (`app/api/site.py`, `{"demo_mode": bool}`, cached 60s). One build serves the demo site and any other.
-- With it on, buyer pages (those with `SiteHeader`: Discover, event, checkout, My tickets, not found) show a slim "Demo site" strip. The checkout hold links to Razorpay's test card details, and "we've emailed your tickets" adds that emails may not arrive on the demo. The scanner, ticket QR page, organiser and admin pages don't change.
+- With it on, buyer pages (those with `SiteHeader`: Discover, event, checkout, My tickets, not found) show a slim "Demo site" strip. The event page hides `SiteHeader` on phones, so it renders the strip on its own above the hero there (D-079). The checkout hold links to Razorpay's test card details, and "we've emailed your tickets" adds that emails may not arrive on the demo. The scanner, ticket QR page, organiser and admin pages don't change.
+- The seed's venues and street addresses are invented; the cities are real (D-079).
 - `app/demo.py` `ensure_demo_events`: the worker runs it daily at 00:30 UTC and at startup, and it does nothing when the flag is off.
   - It reuses the seed's published event specs (`app/seed.py`).
   - It only ever **adds** events: each sample event that has no upcoming edition gets a new one with slug `<seed slug>-e<YYYYMMDD>` (or `-2`… if that is taken). It looks only at the demo organiser's events.
@@ -483,7 +491,7 @@ e2e/                Playwright: playwright.config.ts starts stack/api.sh (APP_EN
                     screens/ + stack/screens_data.py + stack/compress.py (`make screenshots`)
 docs/images/        README screenshots (WebP, made by `make screenshots`)
 loadtest/           hold.js (k6), run.sh (`make loadtest`), results/ (saved JSON), out/ (git-ignored)
-deploy/             Caddyfile, backup.sh
+deploy/             Caddyfile, backup.sh (nightly, on the server), pull-backup.sh (off-server, from your computer)
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
 docker-compose.prod.yml  the production stack (project name pravesh-prod)
 .env.production.example  every production setting, with notes

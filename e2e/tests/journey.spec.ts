@@ -77,9 +77,9 @@ test('an organiser creates and publishes an event', async ({ browser }) => {
   await page.getByLabel('Title', { exact: true }).fill(EVENT_TITLE)
   await page.getByLabel('Category', { exact: true }).selectOption('comedy')
   await page.getByLabel('Capacity', { exact: true }).fill('200')
-  await page.getByLabel('Venue', { exact: true }).fill('The Habitat')
+  await page.getByLabel('Venue', { exact: true }).fill('The Chuckle Cellar')
   await page.getByLabel('City', { exact: true }).fill('Mumbai')
-  await page.getByLabel('Venue address', { exact: true }).fill('Khar West')
+  await page.getByLabel('Venue address', { exact: true }).fill('Pun Street')
   await page.getByLabel('Starts', { exact: true }).fill(istLocal(2))
   await page.getByLabel('Ends', { exact: true }).fill(istLocal(4))
   await page.getByRole('button', { name: 'Create draft' }).click()
@@ -189,4 +189,55 @@ test('an admin opens the admin page', async () => {
   await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible()
   await expect(page.getByText(buyer.email).first()).toBeVisible()
   await expectAccessible(page, 'admin')
+})
+
+test('on a 390px phone the demo notice shows on buyer pages, not on the ticket or scanner', async ({
+  browser,
+}) => {
+  const notice = (page: Page) =>
+    page.getByRole('note').filter({ hasText: 'Demo site: events aren’t real' })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto('/login')
+  await page.getByLabel('Email', { exact: true }).fill(buyer.email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).not.toHaveURL(/\/login/)
+
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: new RegExp(EVENT_TITLE) }).first()).toBeVisible()
+  await expect(notice(page)).toBeVisible() // Discover
+
+  await page
+    .getByRole('link', { name: new RegExp(EVENT_TITLE) })
+    .first()
+    .click()
+  await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+  await expect(notice(page)).toBeVisible() // the event page (no header on phones)
+  await expect(page.getByRole('button', { name: 'Go back' })).toBeInViewport()
+
+  await page.getByRole('button', { name: 'Add General ticket' }).first().click()
+  await page
+    .getByRole('button', { name: /Book 1 ticket/ })
+    .first()
+    .click()
+  await expect(page.getByText('Total for 1 ticket')).toBeVisible()
+  await expect(notice(page)).toBeVisible() // checkout
+
+  await page.goto('/tickets')
+  await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+  await expect(notice(page)).toBeVisible() // My tickets
+
+  await page
+    .getByRole('link', { name: /General/ })
+    .first()
+    .click()
+  await expect(page.getByRole('img', { name: /QR code for ticket/ })).toBeVisible()
+  await expect(notice(page)).toHaveCount(0) // the ticket QR page
+
+  const scanner = await organiserPage.context().newPage()
+  await scanner.setViewportSize({ width: 390, height: 844 })
+  await scanner.goto(`/scan/${eventId}`)
+  await expect(scanner.getByRole('button', { name: 'Type code' })).toBeVisible()
+  await expect(notice(scanner)).toHaveCount(0) // the scanner
 })

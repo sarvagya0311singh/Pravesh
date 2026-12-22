@@ -19,7 +19,9 @@ export async function expectAccessible(page: Page, screen: string): Promise<void
       `  [${v.impact}] ${v.id}: ${v.help}\n` +
       v.nodes
         .slice(0, 5)
-        .map((n) => `      ${n.target.join(' ')}: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`)
+        .map(
+          (n) => `      ${n.target.join(' ')}: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`,
+        )
         .join('\n'),
   )
   if (lines.length) console.log(`axe on ${screen}:\n${lines.join('\n')}`)

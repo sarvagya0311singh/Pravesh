@@ -26,8 +26,8 @@ const EVENT: PublicEvent = {
   title: 'Stand-up Sunday',
   category: 'comedy',
   description: 'Five comics trying out new material.',
-  venue_name: 'The Habitat',
-  venue_address: 'Khar West',
+  venue_name: 'The Chuckle Cellar',
+  venue_address: 'Pun Street',
   city: 'Mumbai',
   timezone: 'Asia/Kolkata',
   starts_at: '2027-12-19T14:30:00Z',
@@ -72,9 +72,9 @@ test('shows the event with local time, venue link and page title', async () => {
   renderEvent()
   expect(await screen.findByRole('heading', { level: 1, name: 'Stand-up Sunday' })).toBeVisible()
   expect(screen.getByText(/^Sun, 19 Dec( 2027)? · 8:00 PM IST$/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /The Habitat/ })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: /The Chuckle Cellar/ })).toHaveAttribute(
     'href',
-    'https://www.google.com/maps/search/?api=1&query=The%20Habitat%2C%20Khar%20West%2C%20Mumbai',
+    'https://www.google.com/maps/search/?api=1&query=The%20Chuckle%20Cellar%2C%20Pun%20Street%2C%20Mumbai',
   )
   expect(document.title).toBe('Stand-up Sunday · Pravesh')
 })

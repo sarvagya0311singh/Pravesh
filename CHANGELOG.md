@@ -5,6 +5,18 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-22 · Account B · main (Milestone 12.1)
+
+Last fixes before deployment (D-079 records the planning chat's approval of D-078; builder choices in D-080).
+- **Demo notice on phones:** the mobile event page shows the "Demo site" strip above the hero. New e2e test at 390px: shown on Discover, event, checkout and My tickets; not on the ticket QR page or the scanner.
+- **Invented venues:** every seed venue and street address replaced (cities kept; each name web-searched with its city); the same names in backend, frontend and e2e tests.
+- **Migrations before start:** `docker-compose.prod.yml` has a one-shot `migrate` service; `api` and `worker` wait for it to finish successfully. DEPLOY.md "Start everything" and "Updating" lose the manual migration step. Tested on a throwaway production stack (`-p pravesh-m121test`, ports 18080/18443) with an empty database and `DEMO_MODE=true`: healthy API, 5 upcoming demo events, both covers served by Caddy; a second `up -d --build` added none. Everything it created was removed afterwards.
+- **Off-server backups:** new `deploy/pull-backup.sh`. Tested against that stack through a stand-in for ssh: a backup, a restore into an empty database (same counts, revision and slugs) and media (same checksums), the documented restore steps, keeping 14, and five failure cases (bad folder, folder inside the repo, broken stream, truncated dump, stopped service). Server data was unchanged. Not tested: a real SSH connection, the Oracle server and Windows Task Scheduler.
+- **DEPLOY.md for Oracle:** 1 OCPU and 4 GB and why (idle reclaim), step 11 (memory after a day), home region can't change, free servers may be out of stock, stay on the free plan; linked to Oracle's docs. Weekly off-server backups, and keeping `.env`/`TICKET_SIGNING_KEY` in a password manager.
+- **Tidy up:** removed the finished link-button item from PROGRESS; screenshot data always shows an evening show; `make screenshots` rerun.
+- Checks: backend 395 passed, ruff, format, mypy; frontend eslint, tsc, prettier, 166 passed; `make e2e` 5 passed; `make screenshots` 7 passed. No migrations. No payment, hold or check-in logic changed.
+- Files: `docker-compose.prod.yml`, `deploy/pull-backup.sh` (new), `backend/app/seed.py`, backend tests (`test_booking`, `test_event_emails`, `test_events`, `test_notify`, `test_public_events`, `test_ticket_extras`, `test_tickets`), `frontend/src/components/demo/DemoNotices.tsx`, `frontend/src/pages/buyer/EventPage.tsx`, frontend tests (TierForm, Checkout, Discover, Event, Ticket, EventEditor, Scanner, StaffPages), `e2e/tests/journey.spec.ts`, `e2e/stack/screens_data.py`, `e2e/screens/screenshots.spec.ts` (formatting), `docs/images/*`, `frontend/public/og-image.png`, `docs/DEPLOY.md`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`.
+
 ## 2026-12-22 · Account B · main (Milestone 12)
 
 Milestone 12: demo mode and final polish (four commits).

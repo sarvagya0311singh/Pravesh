@@ -100,8 +100,14 @@ test('checkout with the countdown', async ({ browser }) => {
   await page.goto(`/e/${data.event_slug}`)
   const add = page.getByRole('button', { name: /^Add .* ticket$/ }).first()
   await add.click()
-  await page.getByRole('button', { name: /^Add one more/ }).first().click()
-  await page.getByRole('button', { name: /Book 2 tickets/ }).first().click()
+  await page
+    .getByRole('button', { name: /^Add one more/ })
+    .first()
+    .click()
+  await page
+    .getByRole('button', { name: /Book 2 tickets/ })
+    .first()
+    .click()
   await page.getByRole('button', { name: 'Reserve tickets' }).click()
   await expect(page.getByRole('timer')).toBeVisible()
   await save(page, 'checkout', true)
@@ -154,8 +160,7 @@ test('share image', async ({ browser }) => {
 })
 
 /** The share card: the event hero's marquee (DESIGN.md "Event hero"), at 1200×630. */
-const bulbs = (n: number) =>
-  Array.from({ length: n }, () => '<i class="b"></i>').join('')
+const bulbs = (n: number) => Array.from({ length: n }, () => '<i class="b"></i>').join('')
 const SHARE_CARD = `
 <style>
   .og { position: fixed; inset: 0; background: #1A120A; overflow: hidden;

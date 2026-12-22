@@ -24,7 +24,7 @@ const EVENT: EventDetail = {
   total_quantity: 70,
   organiser_id: 'u1',
   description: '',
-  venue_name: 'The Habitat',
+  venue_name: 'The Chuckle Cellar',
   venue_address: '',
   cover_url: null,
   published_at: null,

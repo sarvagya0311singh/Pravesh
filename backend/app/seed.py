@@ -2,6 +2,8 @@
 
     uv run python -m app.seed
 
+Every venue and street address is invented (D-079); only the cities are real.
+
 Creates (or refreshes) a demo organiser and a handful of events: five published events in
 different cities and categories over the next weeks, one draft and one cancelled event.
 Running it again updates the same rows instead of adding more, moves the dates forward so
@@ -72,8 +74,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Sufi Nights at the Fort",
         category=Category.CONCERT,
         city="Jodhpur",
-        venue_name="Mehrangarh Fort",
-        venue_address="Fort Road, Sodagaran Mohalla",
+        venue_name="Moonlit Ramparts Amphitheatre",
+        venue_address="Lantern Hill Road",
         description=(
             "An evening of qawwali under the open sky, with the city lights below.\n\n"
             "Gates open at 6:30 PM. Seating is on durries with cushions; chairs are "
@@ -84,7 +86,7 @@ EVENTS: tuple[EventSpec, ...] = (
         hours=3,
         capacity=600,
         tiers=(
-            TierSpec("General", 1499, 400, "Floor seating, enter from the Jai Pol gate"),
+            TierSpec("General", 1499, 400, "Floor seating, enter from the east gate"),
             TierSpec("Front rows", 3999, 150, "First five rows, closest to the stage"),
             TierSpec(
                 "Patron",
@@ -101,8 +103,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Stand-up Sunday",
         category=Category.COMEDY,
         city="Mumbai",
-        venue_name="The Habitat",
-        venue_address="Hotel Shubham, 1st Floor, Khar West",
+        venue_name="The Chuckle Cellar",
+        venue_address="Basement, 7 Pun Street",
         description=(
             "Five comics trying out new material on a small stage. Expect rough edges and "
             "big laughs.\n\nAges 18 and above. Phones stay in your pocket during the sets."
@@ -121,8 +123,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Chai and Chords: an Acoustic Evening",
         category=Category.CONCERT,
         city="Bengaluru",
-        venue_name="Courtyard Koota",
-        venue_address="Ashok Nagar, Shanthala Nagar",
+        venue_name="Neem Tree Courtyard",
+        venue_address="22 Filter Coffee Lane",
         description=(
             "Three singer-songwriters, one courtyard, and unlimited cutting chai. "
             "An unplugged evening of original songs in Kannada, Hindi and English."
@@ -142,8 +144,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Pottery for Beginners",
         category=Category.WORKSHOP,
         city="Pune",
-        venue_name="Mitti Studio",
-        venue_address="Lane 6, Koregaon Park",
+        venue_name="Red Earth Pottery Loft",
+        venue_address="Lane 9, Kiln Street",
         description=(
             "A three-hour introduction to the wheel. You'll throw two pieces, and we glaze "
             "and fire them for you to collect a week later.\n\nAll materials and aprons "
@@ -163,8 +165,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Hamlet, in Hindustani",
         category=Category.THEATRE,
         city="New Delhi",
-        venue_name="Kamani Auditorium",
-        venue_address="1 Copernicus Marg, Mandi House",
+        venue_name="Peacock Feather Theatre",
+        venue_address="3 Inkpot Marg",
         description=(
             "Shakespeare's tragedy, retold in Hindustani verse by a twelve-actor ensemble. "
             "Runs 2 hours 40 minutes with one interval."
@@ -184,8 +186,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Indie Film Weekend",
         category=Category.FESTIVAL,
         city="Kochi",
-        venue_name="Kashi Art Cafe",
-        venue_address="Burgher Street, Fort Kochi",
+        venue_name="Monsoon Reel Cafe",
+        venue_address="Spice Wharf Street",
         description="Short films from first-time directors. Still being planned.",
         days_ahead=40,
         start=(11, 0),
@@ -199,8 +201,8 @@ EVENTS: tuple[EventSpec, ...] = (
         title="Monsoon Jazz Night",
         category=Category.CONCERT,
         city="Goa",
-        venue_name="Cavala Beach Stage",
-        venue_address="Baga, Calangute",
+        venue_name="Sandpiper Beach Stage",
+        venue_address="Driftwood Shack Road",
         description="A jazz quartet on the beach stage. Called off because of the weather.",
         days_ahead=19,
         start=(20, 30),

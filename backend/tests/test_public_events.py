@@ -31,7 +31,7 @@ async def insert_event(
     status: EventStatus = EventStatus.PUBLISHED,
     city: str = "Mumbai",
     category: Category = Category.COMEDY,
-    venue_name: str = "The Habitat",
+    venue_name: str = "The Chuckle Cellar",
     timezone: str = "Asia/Kolkata",
     starts_at: datetime | None = None,
     tiers: list[dict[str, Any]] | None = None,
@@ -99,7 +99,7 @@ async def test_listing_filters_and_search(make_client: ClientFactory) -> None:
         title="Fort concert",
         city="Jodhpur",
         category=Category.CONCERT,
-        venue_name="Mehrangarh Fort",
+        venue_name="Moonlit Ramparts Amphitheatre",
     )
     await insert_event(oid, title="100% Improv", city="mumbai", venue_name="Studio_9")
     anon = await make_client("anon")
@@ -108,7 +108,7 @@ async def test_listing_filters_and_search(make_client: ClientFactory) -> None:
     assert await listed(anon, category="concert") == ["Jazz in Pune", "Fort concert"]
     assert await listed(anon, city="pune", category="concert") == ["Jazz in Pune"]
     assert await listed(anon, q="fort") == ["Fort concert"]  # title
-    assert await listed(anon, q="mehrangarh") == ["Fort concert"]  # venue
+    assert await listed(anon, q="ramparts") == ["Fort concert"]  # venue
     assert await listed(anon, q="%") == ["100% Improv"]  # LIKE wildcards are literal
     assert await listed(anon, q="studi_") == []  # "_" is not a wildcard
     assert await listed(anon, q="studio_9") == ["100% Improv"]
@@ -281,7 +281,7 @@ async def test_public_responses_leak_no_promo_codes_emails_or_internal_ids(
         json={
             "title": "Secret Sale Show",
             "category": "comedy",
-            "venue_name": "The Habitat",
+            "venue_name": "The Chuckle Cellar",
             "city": "Mumbai",
             "starts_at_local": (NOW + timedelta(days=9)).strftime("%Y-%m-%dT20:00"),
             "ends_at_local": (NOW + timedelta(days=9)).strftime("%Y-%m-%dT22:00"),

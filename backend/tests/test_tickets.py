@@ -488,7 +488,7 @@ async def test_my_tickets_are_grouped_by_event_upcoming_first(
     assert re.match(r"^[0-9A-Z]{4}-[0-9A-Z]{4}$", ticket["code"])
     assert ticket["status"] == "valid"
     assert "qr" not in ticket  # the list doesn't carry tokens
-    assert groups[0]["event"]["venue_name"] == "The Habitat"
+    assert groups[0]["event"]["venue_name"] == "The Chuckle Cellar"
 
 
 async def _slug(event_id: uuid.UUID) -> str:

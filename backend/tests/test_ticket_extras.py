@@ -146,8 +146,8 @@ def test_the_ics_has_utc_times_a_stable_uid_the_venue_and_the_link() -> None:
         "title": "Comedy, live; tonight",
         "starts_at": start,
         "ends_at": start + timedelta(hours=2),
-        "venue_name": "The Habitat",
-        "venue_address": "1st floor, Khar West",
+        "venue_name": "The Chuckle Cellar",
+        "venue_address": "Basement, 7 Pun Street",
         "city": "Mumbai",
         "ticket_url": "http://localhost:5180/tickets/abc",
         "code": "ABCD-1234",
@@ -161,7 +161,7 @@ def test_the_ics_has_utc_times_a_stable_uid_the_venue_and_the_link() -> None:
     assert "DTSTART:20261226T143000Z" in lines
     assert "DTEND:20261226T163000Z" in lines
     assert "SUMMARY:Comedy\\, live\\; tonight" in lines
-    assert "LOCATION:The Habitat\\, 1st floor\\, Khar West\\, Mumbai" in lines
+    assert "LOCATION:The Chuckle Cellar\\, Basement\\, 7 Pun Street\\, Mumbai" in lines
     assert "URL:http://localhost:5180/tickets/abc" in lines
     uid = next(line for line in lines if line.startswith("UID:"))
     assert uid in again.split("\r\n")  # the same event keeps its UID

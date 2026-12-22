@@ -38,7 +38,7 @@ const EVENT = {
   starts_at: '2026-12-20T14:00:00Z',
   ends_at: '2026-12-20T17:00:00Z',
   timezone: 'Asia/Kolkata',
-  venue_name: 'Blue Frog',
+  venue_name: 'Neem Tree Courtyard',
   city: 'Mumbai',
   role: 'staff',
   can_undo: false,

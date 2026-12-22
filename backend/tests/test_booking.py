@@ -63,7 +63,7 @@ async def make_event(
         slug=f"ev-{uuid.uuid4().hex[:10]}",
         title="Stand-up Night",
         category=Category.COMEDY,
-        venue_name="The Habitat",
+        venue_name="The Chuckle Cellar",
         city="Mumbai",
         starts_at=start,
         ends_at=start + timedelta(hours=2),
@@ -525,7 +525,7 @@ async def published_event_via_api(org: AsyncClient, *, quantity: int = 10) -> di
         json={
             "title": "API Show",
             "category": "comedy",
-            "venue_name": "The Habitat",
+            "venue_name": "The Chuckle Cellar",
             "city": "Mumbai",
             "starts_at_local": f"{day}T20:00",
             "ends_at_local": f"{day}T22:00",

@@ -6,7 +6,11 @@ const CLI = fileURLToPath(new URL('../stack/cli.sh', import.meta.url))
 
 /** Promote an existing user to admin with the real CLI (`make create-admin`). */
 export function promoteToAdmin(email: string): void {
-  execFileSync(CLI, ['python', '-m', 'app.modules.identity.cli', 'create-admin', '--email', email], {
-    stdio: 'pipe',
-  })
+  execFileSync(
+    CLI,
+    ['python', '-m', 'app.modules.identity.cli', 'create-admin', '--email', email],
+    {
+      stdio: 'pipe',
+    },
+  )
 }

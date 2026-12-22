@@ -24,8 +24,8 @@ const EVENT = {
   ends_at: '2026-12-20T17:00:00Z',
   starts_at_local: '2026-12-20T19:30:00',
   timezone: 'Asia/Kolkata',
-  venue_name: 'Blue Frog',
-  venue_address: 'Lower Parel',
+  venue_name: 'Neem Tree Courtyard',
+  venue_address: '22 Filter Coffee Lane',
   city: 'Mumbai',
   is_past: false,
 }

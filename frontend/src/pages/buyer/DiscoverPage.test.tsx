@@ -10,7 +10,7 @@ const CARD: PublicEventCard = {
   slug: 'sufi-nights-abc123',
   title: 'Sufi Nights at the Fort',
   category: 'concert',
-  venue_name: 'Mehrangarh Fort',
+  venue_name: 'Moonlit Ramparts Amphitheatre',
   city: 'Jodhpur',
   timezone: 'Asia/Kolkata',
   starts_at: '2027-12-24T14:00:00Z',
