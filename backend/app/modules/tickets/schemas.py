@@ -86,3 +86,7 @@ class PublicKeyOut(BaseModel):
 
 class PublicKeysOut(BaseModel):
     keys: list[PublicKeyOut]
+
+
+class MessageOut(BaseModel):
+    message: str

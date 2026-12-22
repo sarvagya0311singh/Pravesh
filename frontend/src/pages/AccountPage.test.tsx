@@ -136,3 +136,24 @@ test('a Google-only account gets "Set a password", which emails a link', async (
   expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
   expect(sentBody(api, '/api/auth/password-reset')).toEqual({ email: 'asha@example.com' })
 })
+
+test('"Scan tickets" shows only for people who can scan an event', async () => {
+  mockApi({
+    ...BASE,
+    'GET /api/auth/me': { status: 200, body: USER },
+    'GET /api/checkin/events': {
+      status: 200,
+      body: [{ id: 'e1', title: 'Monsoon Gig', role: 'staff' }],
+    },
+  })
+  renderRoute('/account')
+  expect(await screen.findByRole('link', { name: 'Scan tickets' })).toHaveAttribute('href', '/scan')
+  expect(screen.getByText('You can check in guests at 1 event.')).toBeInTheDocument()
+})
+
+test('no "Scan tickets" without an event to scan', async () => {
+  mockApi({ ...BASE, 'GET /api/auth/me': { status: 200, body: USER } })
+  renderRoute('/account')
+  await screen.findByRole('region', { name: 'Your details' })
+  expect(screen.queryByRole('link', { name: 'Scan tickets' })).not.toBeInTheDocument()
+})

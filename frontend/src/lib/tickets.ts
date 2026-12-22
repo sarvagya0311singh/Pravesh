@@ -47,6 +47,16 @@ export const fetchMyTickets = (signal?: AbortSignal) =>
 export const fetchTicket = (id: string, signal?: AbortSignal) =>
   apiFetch<Ticket>(`/api/me/tickets/${encodeURIComponent(id)}`, { signal })
 
+/** "Email my tickets again" (Milestone 11): the order's valid tickets, at most 3 times an hour. */
+export const emailTicketsAgain = (orderId: string) =>
+  apiFetch<{ message: string }>(`/api/me/orders/${encodeURIComponent(orderId)}/email-tickets`, {
+    method: 'POST',
+  })
+
+/** "Add to calendar": an .ics download for a valid ticket to an upcoming event. */
+export const calendarUrl = (ticketId: string) =>
+  `/api/me/tickets/${encodeURIComponent(ticketId)}/calendar.ics`
+
 export const STATUS_LABEL: Record<TicketStatus, string> = {
   valid: 'Valid',
   used: 'Checked in',

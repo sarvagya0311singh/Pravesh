@@ -731,3 +731,11 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - `POST /api/me/password`: 5 attempts per 15 minutes per user, counting every attempt, not only wrong ones. A wrong current password is a 422 on `current_password`. A Google-only account gets 409.
   - A successful change also retires unused reset links, like a reset does.
   - "Set a password" sends the existing reset email to the account's own address, from the account page.
+- **Tickets and navigation:**
+  - "Email my tickets again" is `POST /api/me/orders/{id}/email-tickets`, in the tickets module. "A paid order" is read as "an order with at least one valid ticket", because refunds void the tickets and tickets doesn't read booking's tables. Another buyer's order is a 404; an order with no valid tickets is a 409.
+  - The limit is 3 per order per hour, counted after the ownership check. Each resend is its own `ticket_resend` email, with a fresh UUIDv7 ref_id and no payment summary, so the original `ticket_confirmation` (ref_id = order id) can't be sent twice.
+  - On the ticket page, the resend button and "Add to calendar" appear only for a valid ticket to an event that hasn't ended.
+  - "Add to calendar" is built by the server (`GET /api/me/tickets/{id}/calendar.ics`), so the escaping and line folding are tested in pytest.
+    - The UID is `event-<event id>@pravesh`: one entry per event, which a second download after a reschedule updates.
+    - The description holds the tier, the ticket code and the ticket's link.
+  - "Scan tickets" sits on the account page only, as a "Check-in" card shown when `/api/checkin/events` lists at least one event. The buyer header stays as it was at 360px.

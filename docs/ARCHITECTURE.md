@@ -190,9 +190,9 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
   - **Hold** (`?order=<id>`): a countdown worked out by the server's clock (`server_now` gives the device offset). It shows mm:ss and turns orange in the last 2 minutes. Below it: the locked totals, "Pay ₹X" and "Cancel and release seats". At 00:00 the page asks the server again until the order says expired, then offers "Try again".
   - **Pay** (Milestone 6): `POST /api/orders/{id}/pay`, then `checkout.js` is loaded once (`lib/razorpay.ts`) and Checkout opens with the server's options (Marquee Gold theme, timeout = hold seconds left). On success the page sends Checkout's three fields to `/api/payments/verify` and asks for the order every 2 seconds (up to 60 seconds, then "Still confirming" with "Check again"). Closing Checkout or a failed payment keeps the hold and lets the buyer pay again. If the hold ends during payment, the page explains that money taken is confirmed or refunded automatically. Missing server keys show "Payments aren't set up yet".
   - **Paid:** the "You're in!" confirmation (the one celebratory entrance, DESIGN.md Motion), the order summary and "Your tickets will appear here soon". `refund_pending` and `refunded` orders explain the refund.
-- `/account` lists "Your orders" (newest first); paid and refunded orders link to their order page. While the email isn't verified, a "Verify your email" notice offers "Send a new link".
+- `/account` has "Your details" (name; organiser name for organisers and admins) and "Your orders" (newest first; paid and refunded orders link to their order page). It also has a "Check-in" card with "Scan tickets" for anyone who can scan an event, and "Password" (change it, or "Set a password" for Google-only accounts). While the email isn't verified, a "Verify your email" notice offers "Send a new link".
 - `/tickets` (login): My tickets, one ticket-stub card per event (upcoming first, then "Past events"), with a row per ticket (tier, code, status).
-- `/tickets/:id` (login): the ticket for the door: the event, a large QR drawn in the browser on a white panel, the short code, the status (void tickets show why and no QR), and a brightness tip.
+- `/tickets/:id` (login): the ticket for the door: the event, a large QR drawn in the browser on a white panel, the short code, the status (void tickets show why and no QR), and a brightness tip. A valid ticket to an upcoming event also gets "Add to calendar" and "Email my tickets again"; the paid confirmation screen has "Email my tickets again" too.
 - `/scan` (login): the events I may scan. `/scan/:eventId`: the full-screen scanner (see "Check-in" below). `/staff/accept?token=`: joins an event's door team.
 - `/forgot-password`, `/reset-password?token=` and `/verify-email?token=`: the auth email pages. "Forgot password?" is linked from `/login`.
 - The buyer header shows "My tickets" and "Account" when logged in. The confirmation screen links to `/tickets`.
@@ -298,6 +298,8 @@ Table (D-048, D-052): `tickets` has order_id, order_item_id, seat_number, event_
   - `GET /api/me/tickets`: grouped by event; upcoming first by start, then past, most recent first.
   - `GET /api/me/tickets/{id}`: own tickets only, with `qr` (null when void).
   - `GET /api/tickets/public-keys`: public, `{key_id, algorithm: Ed25519, public_key}`.
+  - (Milestone 11) `POST /api/me/orders/{id}/email-tickets`: "Email my tickets again". The buyer's own order only; it sends the still-valid tickets as a new `ticket_resend` email, at most 3 per order per hour.
+  - (Milestone 11) `GET /api/me/tickets/{id}/calendar.ics`: "Add to calendar" for a valid ticket to an event that hasn't ended (`tickets/calendar.py`). Times are in UTC, the UID is stable per event, text is escaped per RFC 5545 and long lines are folded.
 
 ## Notify module (Milestone 7)
 

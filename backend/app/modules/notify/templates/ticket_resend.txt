@@ -1,0 +1,12 @@
+Your tickets, sent again
+
+{{ event.title }}
+{{ event.when }}
+{{ event.venue_name }}{% if event.venue_address %}, {{ event.venue_address }}{% endif %}{% if event.city %}, {{ event.city }}{% endif %}
+
+Here are the tickets from this order that are still valid (show one QR code per person at the door; staff can type the code if it won't scan):
+{% for ticket in tickets %}- Ticket {{ loop.index }} of {{ tickets|length }}, {{ ticket.tier_name }}: {{ ticket.code }}
+{% endfor %}
+View your tickets: {{ tickets_url }}
+
+Order {{ order_ref }}. You asked for this email from your tickets in the app.

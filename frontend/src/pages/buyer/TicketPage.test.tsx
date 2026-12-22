@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { mockApi, renderRoute } from '@/test/renderRoute'
 
@@ -157,4 +158,54 @@ test('my tickets with nothing booked points to what’s on', async () => {
   renderRoute('/tickets')
   expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'See what’s on' })).toHaveAttribute('href', '/')
+})
+
+test('a valid upcoming ticket offers the calendar file and a resend', async () => {
+  const api = mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/me/tickets/t1': { status: 200, body: ticket() },
+    'POST /api/me/orders/o1/email-tickets': {
+      status: 202,
+      body: { message: "We've sent your tickets to b@example.com again." },
+    },
+  })
+  const user = userEvent.setup()
+  renderRoute('/tickets/t1')
+
+  const calendar = await screen.findByRole('link', { name: 'Add to calendar' })
+  expect(calendar).toHaveAttribute('href', '/api/me/tickets/t1/calendar.ics')
+  expect(calendar).toHaveAttribute('download')
+
+  await user.click(screen.getByRole('button', { name: 'Email my tickets again' }))
+  expect(await screen.findByText(/sent your tickets to b@example.com again/)).toBeInTheDocument()
+  expect(
+    api.mock.calls.some(([url]) => String(url).endsWith('/api/me/orders/o1/email-tickets')),
+  ).toBe(true)
+})
+
+test('the resend limit is explained', async () => {
+  mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/me/tickets/t1': { status: 200, body: ticket() },
+    'POST /api/me/orders/o1/email-tickets': {
+      status: 429,
+      body: { detail: "We've sent these tickets a few times already. Try again in 40 minutes." },
+    },
+  })
+  const user = userEvent.setup()
+  renderRoute('/tickets/t1')
+
+  await user.click(await screen.findByRole('button', { name: 'Email my tickets again' }))
+  expect(await screen.findByText(/Try again in 40 minutes/)).toBeInTheDocument()
+})
+
+test.each([
+  ['a past event', ticket({ event: { ...EVENT, is_past: true } })],
+  ['a used ticket', ticket({ status: 'used', checked_in_at: '2026-12-20T14:10:00Z' })],
+])('no calendar file or resend for %s', async (_, body) => {
+  mockApi({ 'GET /api/auth/me': ME, 'GET /api/me/tickets/t1': { status: 200, body } })
+  renderRoute('/tickets/t1')
+  await screen.findByRole('heading', { name: 'Monsoon Gig' })
+  expect(screen.queryByRole('link', { name: 'Add to calendar' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Email my tickets again' })).not.toBeInTheDocument()
 })

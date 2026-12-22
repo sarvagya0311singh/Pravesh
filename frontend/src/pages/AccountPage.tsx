@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 
 import { PasswordSection } from '@/components/account/PasswordSection'
 import { ProfileSection } from '@/components/account/ProfileSection'
+import { ScanSection } from '@/components/account/ScanSection'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { OrdersList } from '@/components/buyer/OrdersList'
 import { TextField } from '@/components/auth/TextField'
@@ -108,6 +109,7 @@ export function AccountPage() {
         {!user.email_verified && <VerifyEmailNotice user={user} />}
         <ProfileSection user={user} />
         <OrdersList />
+        <ScanSection />
         <OrganiserSection user={user} />
         <PasswordSection user={user} />
       </main>

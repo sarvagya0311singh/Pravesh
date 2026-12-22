@@ -20,11 +20,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.errors import NotFoundError
+from app.core.errors import ConflictError, NotFoundError
 from app.modules import notify
 from app.modules.events import inventory
 from app.modules.events.timeutil import event_when
-from app.modules.tickets import codes, signing
+from app.modules.tickets import calendar, codes, signing
 from app.modules.tickets.models import Ticket, TicketStatus, VoidReason
 
 TICKET_NOT_FOUND = "Ticket not found."
@@ -260,3 +260,91 @@ async def my_ticket(
     if ticket is None or ticket.event_id not in events:
         raise NotFoundError(TICKET_NOT_FOUND)
     return ticket, events[ticket.event_id]
+
+
+# --- Ticket extras (Milestone 11) ----------------------------------------------------------
+
+ORDER_NOT_FOUND = "Order not found."
+
+
+async def own_order_tickets(
+    db: AsyncSession, user_id: uuid.UUID, order_id: uuid.UUID
+) -> list[Ticket]:
+    """The buyer's tickets of one order (anyone else's order: 404, as if it didn't exist)."""
+    tickets = list(
+        (
+            await db.scalars(
+                select(Ticket)
+                .where(Ticket.order_id == order_id, Ticket.user_id == user_id)
+                .order_by(Ticket.created_at, Ticket.order_item_id, Ticket.seat_number)
+            )
+        ).all()
+    )
+    if not tickets:
+        raise NotFoundError(ORDER_NOT_FOUND)
+    return tickets
+
+
+async def resend_tickets(db: AsyncSession, tickets: list[Ticket]) -> uuid.UUID:
+    """ "Email my tickets again": a new email with the order's still-valid tickets, through the
+    outbox. Its own kind and a fresh ref_id each time, so the original confirmation
+    (ticket_confirmation, ref_id = order id) is never touched."""
+    valid = [t for t in tickets if t.status == TicketStatus.VALID]
+    if not valid:
+        raise ConflictError("This order has no valid tickets to send.")
+    order_id, user_id, event_id = valid[0].order_id, valid[0].user_id, valid[0].event_id
+    event = (await inventory.event_details(db, {event_id}))[event_id]
+    request_id = uuid.uuid7()
+    await notify.queue(
+        db,
+        notify.NotificationKind.TICKET_RESEND,
+        user_id=user_id,
+        ref_id=request_id,
+        payload={
+            "event": {
+                "title": event.title,
+                "when": event_when(event.starts_at, event.timezone),
+                "venue_name": event.venue_name,
+                "venue_address": event.venue_address,
+                "city": event.city,
+            },
+            "order_ref": str(order_id).split("-")[-1][-8:].upper(),
+            "tickets": [
+                {
+                    "id": str(t.id),
+                    "code": codes.display(t.code),
+                    "tier_name": t.tier_name,
+                    "token": signing.sign_token(t.id, t.event_id),
+                }
+                for t in valid
+            ],
+            "tickets_url": f"{get_settings().frontend_url.rstrip('/')}/tickets",
+        },
+    )
+    await db.commit()
+    await notify.send_soon(db)
+    return request_id
+
+
+async def calendar_file(
+    db: AsyncSession, user_id: uuid.UUID, ticket_id: uuid.UUID, *, now: datetime
+) -> tuple[str, str]:
+    """The .ics text and a file name for one of the buyer's valid tickets to an event that
+    hasn't ended."""
+    ticket, event = await my_ticket(db, user_id, ticket_id)
+    if ticket.status != TicketStatus.VALID or event.ends_at <= now:
+        raise ConflictError("Only a valid ticket for an upcoming event can go in a calendar.")
+    text = calendar.build_ics(
+        event_id=event.id,
+        title=event.title,
+        starts_at=event.starts_at,
+        ends_at=event.ends_at,
+        venue_name=event.venue_name,
+        venue_address=event.venue_address,
+        city=event.city,
+        ticket_url=f"{get_settings().frontend_url.rstrip('/')}/tickets/{ticket.id}",
+        code=codes.display(ticket.code),
+        tier_name=ticket.tier_name,
+        now=now,
+    )
+    return text, f"{event.slug}.ics"

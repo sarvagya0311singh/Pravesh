@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Ban, ChevronLeft, Sun } from 'lucide-react'
+import { Ban, CalendarPlus, ChevronLeft, Sun } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
 import { Perforation } from '@/components/tickets/Perforation'
 import { QrCode } from '@/components/tickets/QrCode'
 import { TicketStatusLabel } from '@/components/tickets/TicketStatusLabel'
@@ -10,7 +11,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
 import { formatEventDateTime } from '@/lib/datetime'
 import { errorMessage } from '@/lib/errors'
-import { fetchTicket, voidReasonLabel, type Ticket } from '@/lib/tickets'
+import { calendarUrl, fetchTicket, voidReasonLabel, type Ticket } from '@/lib/tickets'
 
 function TopBar() {
   return (
@@ -96,12 +97,27 @@ function TicketView({ ticket }: { ticket: Ticket }) {
           Checked in at {formatEventDateTime(ticket.checked_in_at, event.timezone)}.
         </p>
       )}
-      <Link
-        to={`/e/${event.slug}`}
-        className={buttonVariants({ variant: 'ghost', size: 'lg', className: 'mt-4 w-full' })}
-      >
-        Event details
-      </Link>
+      <div className="mt-4 flex flex-col gap-2">
+        {ticket.status === 'valid' && !event.is_past && (
+          <a
+            href={calendarUrl(ticket.id)}
+            download
+            className={buttonVariants({ variant: 'secondary', size: 'lg', className: 'w-full' })}
+          >
+            <CalendarPlus aria-hidden />
+            Add to calendar
+          </a>
+        )}
+        {ticket.status === 'valid' && !event.is_past && (
+          <EmailTicketsButton orderId={ticket.order_id} />
+        )}
+        <Link
+          to={`/e/${event.slug}`}
+          className={buttonVariants({ variant: 'ghost', size: 'lg', className: 'w-full' })}
+        >
+          Event details
+        </Link>
+      </div>
     </>
   )
 }

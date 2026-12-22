@@ -34,6 +34,8 @@ class NotificationKind(StrEnum):
     EVENT_CHANGED = "event_changed"
     # ref_id = uuid5(event id, user id, start time): once, and again after a reschedule.
     EVENT_REMINDER = "event_reminder"
+    # "Email my tickets again": ref_id = a new id per request (at most 3 an hour per order).
+    TICKET_RESEND = "ticket_resend"
 
 
 # Their payload holds a one-time link: it is wiped once the email is sent (or gives up).

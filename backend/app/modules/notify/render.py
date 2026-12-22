@@ -100,6 +100,8 @@ def _subject(kind: NotificationKind, data: dict[str, Any]) -> str:
             return f"Help check in guests at {data['event_title']}"
         case NotificationKind.EVENT_CHANGED:
             return f"Change to {data['event']['title']}: new {_changed_words(data)}"
+        case NotificationKind.TICKET_RESEND:
+            return f"Your tickets for {data['event']['title']} (sent again)"
         case NotificationKind.EVENT_REMINDER:
             return f"Reminder: {data['event']['title']} is coming up"
 
@@ -119,7 +121,7 @@ def build(
 ) -> EmailMessage:
     data: dict[str, Any] = {"name": contact.name, **payload}
     images: list[InlineImage] = []
-    if kind == NotificationKind.TICKET_CONFIRMATION:
+    if kind in (NotificationKind.TICKET_CONFIRMATION, NotificationKind.TICKET_RESEND):
         tickets = []
         for index, ticket in enumerate(data["tickets"], start=1):
             content_id = f"ticket-{index}"

@@ -16,6 +16,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { DateStub } from '@/components/buyer/DateStub'
 import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
+import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { usePublicEvent } from '@/hooks/useCatalogue'
 import { useCountdown } from '@/hooks/useCountdown'
@@ -843,6 +844,7 @@ function Confirmed({ order }: { order: Order }) {
           >
             See your orders
           </Link>
+          <EmailTicketsButton orderId={order.id} />
           {ev && (
             <Link
               to={`/e/${ev.slug}`}
