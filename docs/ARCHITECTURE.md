@@ -103,7 +103,7 @@ Tables (D-019 conventions: UUIDv7 keys, timestamptz in UTC):
 - `sessions`: user_id (FK, cascade), `token_hash` (SHA-256, unique), `expires_at` (14 days), `last_seen_at`, `user_agent`, `ip`.
 - `auth_tokens` (Milestone 7): user_id (FK, cascade), purpose (`verify_email`/`password_reset`), `token_hash` (SHA-256, unique), expires_at (24 hours / 1 hour), used_at, created_at.
 
-Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/providers`, `GET /api/auth/google/login`, `GET /api/auth/google/callback`, `POST /api/me/organiser`, and (Milestone 7) `POST /api/auth/verify-email`, `POST /api/auth/verify-email/resend`, `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm`.
+Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/providers`, `GET /api/auth/google/login`, `GET /api/auth/google/callback`, `POST /api/me/organiser`, (Milestone 11) `PATCH /api/me` (name, organiser name) and `POST /api/me/password`, and (Milestone 7) `POST /api/auth/verify-email`, `POST /api/auth/verify-email/resend`, `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm`.
 
 - **Verify and reset links (D-051, D-052):**
   - Sign-up with a password queues a `verify_email` notification in the same transaction. The link is `FRONTEND_URL/verify-email?token=…`, and the page POSTs the token.
@@ -113,6 +113,10 @@ Endpoints: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/lo
   - Reset sets the password, retires other reset links, deletes every session but the requester's own, and marks the email verified.
   - `contact_for(db, user_id)` (`identity/contacts.py`) gives notify the address to email.
 
+- **Account settings (Milestone 11, D-075):**
+  - `/account` edits the name, and the organiser name for organisers and admins. The email address can't be changed.
+  - Changing the password needs the current one and uses the sign-up rules. It is limited to 5 attempts per 15 minutes per user, logs out every other session (keeping this one) and retires unused reset links.
+  - Google-only accounts (no `password_hash`) see "Set a password", which sends the reset email.
 - **Login flow:** check the Redis failure counters: (email, IP), 5 per 15 minutes (D-022), and the email from any IP, 20 an hour (D-070; a success resets only the first). Then verify the argon2id hash (always run, even for unknown emails, so timing reveals nothing). On success insert a `sessions` row with the token's hash and set the `pravesh_session` cookie (httpOnly, SameSite=Lax; Secure in production or with `SESSION_COOKIE_SECURE`). Each request: hash the cookie, look up an unexpired session of an active user, and touch `last_seen_at` at most hourly. Logout deletes the row. An ARQ cron job deletes expired sessions daily (03:00 UTC).
 - **CSRF:** `OriginCheckMiddleware` (`app/core/origin_check.py`) rejects any non-GET/HEAD/OPTIONS request whose `Origin` is missing or not in `CORS_ORIGINS`. The Razorpay webhook (`/api/payments/webhook`) is exempt by path; it is checked by its signature.
 - **Google flow (D-023):** `/google/login` stores {nonce, PKCE verifier} in Redis under a random state (10 minutes) and sets the same state in a short cookie, then redirects to Google. `/google/callback` requires query state = cookie state and deletes it from Redis (single use), exchanges the code with the verifier, verifies the ID token (signature from Google's JWKS, issuer, audience, expiry, nonce), then finds the linked user, links an existing user only if the email is verified, or creates a new one. Success sets the session cookie and redirects to `FRONTEND_URL/account`; failure redirects to `/login?error=google&reason=...`.

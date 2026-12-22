@@ -726,3 +726,8 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - **Reminder email:**
   - "Paid orders made less than 24 hours before the start" is read from the tickets' `issued_at` (set when the order is paid), so tickets doesn't read booking's tables. A buyer is reminded when at least one valid ticket was issued 24 hours or more before the start, and the ticket count includes all of their valid tickets.
   - The cron runs at second 20 of minutes :00, :10, :20 and so on, and also when the worker starts. The ref_id is `uuid5` of a fixed namespace with "event id:user id:start time in ISO".
+- **Account settings:**
+  - `PATCH /api/me` takes `name` and `organiser_name`, and refuses any other field (so an email change gets 422). A buyer sending `organiser_name` gets 422: becoming an organiser still goes through "Become an organiser".
+  - `POST /api/me/password`: 5 attempts per 15 minutes per user, counting every attempt, not only wrong ones. A wrong current password is a 422 on `current_password`. A Google-only account gets 409.
+  - A successful change also retires unused reset links, like a reset does.
+  - "Set a password" sends the existing reset email to the account's own address, from the account page.

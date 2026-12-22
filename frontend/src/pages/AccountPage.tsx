@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 
+import { PasswordSection } from '@/components/account/PasswordSection'
+import { ProfileSection } from '@/components/account/ProfileSection'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { OrdersList } from '@/components/buyer/OrdersList'
 import { TextField } from '@/components/auth/TextField'
@@ -8,7 +10,7 @@ import { VerifyEmailNotice } from '@/components/auth/VerifyEmailNotice'
 import { Wordmark } from '@/components/layout/Wordmark'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
-import { ROLE_LABEL, type User } from '@/lib/auth'
+import type { User } from '@/lib/auth'
 import { errorMessage, fieldErrors } from '@/lib/errors'
 
 function OrganiserSection({ user }: { user: User }) {
@@ -104,28 +106,10 @@ export function AccountPage() {
         <h1 className="text-xl leading-[1.3] font-semibold">Your account</h1>
         <FormAlert message={errorMessage(logout.error)} />
         {!user.email_verified && <VerifyEmailNotice user={user} />}
-        <section className="rounded-lg border border-border bg-card p-6">
-          <dl className="grid gap-4">
-            <div>
-              <dt className="text-[13px] font-medium text-muted-foreground">Name</dt>
-              <dd className="mt-0.5 text-[17px] leading-[1.35] font-semibold">{user.name}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] font-medium text-muted-foreground">Email</dt>
-              <dd className="mt-0.5 break-all text-text-secondary">{user.email}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] font-medium text-muted-foreground">Account type</dt>
-              <dd className="mt-1.5">
-                <span className="bg-raised inline-flex h-7 items-center rounded-full border border-border px-3 text-[13px] font-medium text-text-secondary">
-                  {ROLE_LABEL[user.role]}
-                </span>
-              </dd>
-            </div>
-          </dl>
-        </section>
+        <ProfileSection user={user} />
         <OrdersList />
         <OrganiserSection user={user} />
+        <PasswordSection user={user} />
       </main>
     </div>
   )

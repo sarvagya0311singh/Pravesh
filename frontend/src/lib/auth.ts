@@ -40,6 +40,20 @@ export const logout = () => apiFetch<void>('/api/auth/logout', { method: 'POST' 
 export const becomeOrganiser = (body: { organiser_name: string }) =>
   apiFetch<User>('/api/me/organiser', { method: 'POST', body })
 
+// --- Account settings (Milestone 11) -------------------------------------------------------
+
+export const updateProfile = (body: { name?: string; organiser_name?: string }) =>
+  apiFetch<User>('/api/me', { method: 'PATCH', body })
+
+export const changePassword = (body: { current_password: string; new_password: string }) =>
+  apiFetch<{ message: string }>('/api/me/password', { method: 'POST', body })
+
+export function validateNewPassword(password: string): string | undefined {
+  if (password.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`
+  if (password.length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`
+  return undefined
+}
+
 export const GOOGLE_LOGIN_URL = '/api/auth/google/login'
 
 export const ROLE_LABEL: Record<Role, string> = {

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.errors import FieldError
 from app.modules import notify
 from app.modules.identity.models import (
     AuthToken,
@@ -110,6 +111,56 @@ async def become_organiser(db: AsyncSession, user: User, organiser_name: str) ->
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def update_profile(
+    db: AsyncSession, user: User, *, name: str | None, organiser_name: str | None
+) -> User:
+    """Account settings: the display name, and the organiser name for organisers and admins.
+    A buyer becomes an organiser through `become_organiser`, not here."""
+    if organiser_name is not None and user.role == Role.BUYER:
+        raise FieldError(
+            "organiser_name", "Only organisers have an organiser name. Start organising first."
+        )
+    if name is not None:
+        user.name = name
+    if organiser_name is not None:
+        user.organiser_name = organiser_name
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+class NoPasswordError(Exception):
+    """A Google-only account: there is no current password to check."""
+
+
+async def change_password(
+    db: AsyncSession, user: User, *, current: str, new: str, keep_session: str | None
+) -> None:
+    """Change the password after checking the current one. Every other session is logged out
+    (this one stays) and unused reset links stop working."""
+    if user.password_hash is None:
+        raise NoPasswordError
+    ok, _ = await verify_password_async(current, user.password_hash)
+    if not ok:
+        raise FieldError("current_password", "That isn't your current password.")
+    user.password_hash = await hash_password_async(new)
+    now = utcnow()
+    await db.execute(
+        update(AuthToken)
+        .where(
+            AuthToken.user_id == user.id,
+            AuthToken.purpose == TokenPurpose.PASSWORD_RESET,
+            AuthToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    logout = delete(Session).where(Session.user_id == user.id)
+    if keep_session:
+        logout = logout.where(Session.token_hash != hash_token(keep_session))
+    await db.execute(logout)
+    await db.commit()
 
 
 async def upsert_organiser(

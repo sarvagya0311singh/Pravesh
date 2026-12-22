@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 from app.modules.identity.models import Role, User
 
@@ -34,6 +34,23 @@ class LoginIn(BaseModel):
 
 class OrganiserIn(BaseModel):
     organiser_name: Name
+
+
+class ProfileIn(BaseModel):
+    """Account settings (Milestone 11). The email address can't be changed here."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name | None = None
+    organiser_name: Name | None = None
+
+
+Password = Annotated[str, Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)]
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: Annotated[str, Field(min_length=1, max_length=PASSWORD_MAX)]
+    new_password: Password  # the same rules as sign-up
 
 
 class UserOut(BaseModel):

@@ -19,6 +19,7 @@ export function useAuth() {
   const login = useMutation({ mutationFn: auth.login, onSuccess: setUser })
   const register = useMutation({ mutationFn: auth.register, onSuccess: setUser })
   const becomeOrganiser = useMutation({ mutationFn: auth.becomeOrganiser, onSuccess: setUser })
+  const updateProfile = useMutation({ mutationFn: auth.updateProfile, onSuccess: setUser })
   const logout = useMutation({
     mutationFn: auth.logout,
     onSuccess: () => {
@@ -37,6 +38,7 @@ export function useAuth() {
     register,
     logout,
     becomeOrganiser,
+    updateProfile,
   }
 }
 

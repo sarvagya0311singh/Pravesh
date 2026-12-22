@@ -17,6 +17,8 @@ from app.modules.identity.schemas import (
     LoginIn,
     MessageOut,
     OrganiserIn,
+    PasswordChangeIn,
+    ProfileIn,
     ProvidersOut,
     RegisterIn,
     ResetPasswordIn,
@@ -40,6 +42,13 @@ VERIFY_RESEND_MAX = 3  # per user per hour
 RESET_MAX_PER_EMAIL = 3  # per hour; over it, the same answer but no email
 RESET_MAX_PER_IP = 10  # per hour; over it, 429
 LINK_WINDOW_SECONDS = 60 * 60
+# Milestone 11: password changes, counted per user (every attempt).
+PASSWORD_CHANGE_MAX = 5
+PASSWORD_CHANGE_WINDOW_SECONDS = 15 * 60
+NO_PASSWORD = (
+    "Your account signs in with Google and has no password yet. "
+    "Use “Set a password” to get a link by email."
+)
 
 WRONG_LOGIN = "Wrong email or password."
 EMAIL_TAKEN = "An account with this email already exists. Log in instead."
@@ -278,3 +287,30 @@ async def google_callback(
 async def become_organiser(body: OrganiserIn, user: CurrentUser, db: DbSession) -> UserOut:
     user = await service.become_organiser(db, user, body.organiser_name)
     return UserOut.from_user(user)
+
+
+@me_router.patch("")
+async def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> UserOut:
+    user = await service.update_profile(
+        db, user, name=body.name, organiser_name=body.organiser_name
+    )
+    return UserOut.from_user(user)
+
+
+@me_router.post("/password")
+async def change_password(
+    body: PasswordChangeIn,
+    user: CurrentUser,
+    db: DbSession,
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> MessageOut:
+    key = f"password-change:{user.id}"
+    if await ratelimit.hit(key, PASSWORD_CHANGE_WINDOW_SECONDS) > PASSWORD_CHANGE_MAX:
+        raise _too_many(await ratelimit.retry_after(key), "Too many password changes.")
+    try:
+        await service.change_password(
+            db, user, current=body.current_password, new=body.new_password, keep_session=token
+        )
+    except service.NoPasswordError:
+        raise HTTPException(status.HTTP_409_CONFLICT, NO_PASSWORD) from None
+    return MessageOut(message="Your password is changed. You're logged out everywhere else.")
