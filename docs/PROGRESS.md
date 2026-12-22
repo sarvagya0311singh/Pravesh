@@ -4,7 +4,7 @@ Last updated: 2026-12-22
 
 ## Current phase
 
-**Milestone 11 (finishing touches before deployment): done 2026-12-22.** Next: the planning chat reviews D-075 (Milestone 11 builder choices). Then Milestone 10b (deployment), which is postponed until that review (D-074); the hosting choice is reopened and must cost ₹0 permanently.
+**Milestone 12 (demo mode and final polish): done 2026-12-22.** Next: the planning chat reviews D-078 (Milestone 12 builder choices). Then Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
 
 ## Done
 
@@ -68,6 +68,16 @@ Last updated: 2026-12-22
   - **Production files:** Dockerfile, `docker-compose.prod.yml`, Caddy, nightly backups, `vercel.json`, `.env.production.example`. The whole stack was tested locally.
   - **CI:** pip-audit and npm audit; Dependabot.
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
+- Milestone 12: demo mode and final polish (D-076, D-077, D-078):
+  - **Review fixes:**
+    - no "event changed" email or preview for an event that had already ended;
+    - the editor no longer saves when the change preview fails for a network or server reason;
+    - link-buttons now have the same 16px text as buttons.
+  - **Demo mode (`DEMO_MODE`):** a calm "Demo site" notice on buyer pages, a link to Razorpay's test card details at checkout, and a note that demo emails may not arrive. A daily worker job keeps 5 sample events upcoming. It only ever adds new editions, so an event with tickets is never changed.
+  - **Accessibility and layout:**
+    - axe-core checks 14 screens in the e2e tests, and fixed what it found (the sales chart);
+    - a 360px and 1280px check with real, long, empty and error data fixed sideways scrolling on phones, long words and touch targets under 44px.
+  - **Presentation:** `make screenshots` makes the README images from demo data; a site-wide share preview with a marquee-style image.
 - Milestone 11: finishing touches before deployment (D-074, D-075):
   - **Event emails:**
     - Changing a published event's start, end, time zone or venue emails each valid ticket holder once, with the old and new values. The organiser first sees "N ticket holders will be emailed about this change."
@@ -92,7 +102,7 @@ All pre-deploy checks are complete (2026-12-20).
 - [x] **One real Razorpay test payment locally:** done 2026-12-20 by the user on Windows. A test-mode card payment was confirmed, the ticket was issued, and the ticket email was written to `outbox/`.
 - [x] **Check-in scanner:** done 2026-12-20 by the user on Windows with manual code entry: "Valid", then "Already used". Camera scanning on a real phone (README "Check-in scanner", through a cloudflared tunnel) is still untried; only a fake camera in headless Chromium has been tested.
 
-### Deployment (Milestone 10b, with the user; postponed until Milestone 11 is reviewed, D-074)
+### Deployment (Milestone 10b, with the user; next, after the review of Milestone 12)
 
 The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Free is the leading option, not final.
 
@@ -104,6 +114,8 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
   - **Resend:** an account and an API key (without a domain it only delivers to the Resend account's own address).
 - [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6).
 - [ ] Run the smoke-test checklist in DEPLOY.md.
+- [ ] Set `DEMO_MODE=true` in the server's `.env` (D-077) and check that the worker created 5 upcoming sample events.
+- [ ] Check the share preview: the live page's `og:image` must start with `https://` (DEPLOY.md step 4; set `SITE_URL` for a custom domain).
 - [ ] Put the live URL in the README.
 - [ ] Backups are only stored on the server itself; add an off-server copy before going live.
 
@@ -136,8 +148,9 @@ Ideas from the Milestone 12 visual check (not done, because they would be redesi
 7. QR tickets + email: **done 2026-12-16**
 8. Check-in scanner PWA: **done 2026-12-16**
 9. Organiser dashboard + refunds + CSV export: **done 2026-12-16**
-10. Tests, k6 load test, CI, deployment, README: **10a done 2026-12-17**; 10b (going live) after Milestone 11's review
+10. Tests, k6 load test, CI, deployment, README: **10a done 2026-12-17**; 10b (going live) next, after Milestone 12's review
 11. Finishing touches before deployment (event emails, account settings, ticket extras, robustness): **done 2026-12-22**
+12. Demo mode and final polish (review fixes, demo mode, accessibility and layout, screenshots and share preview): **done 2026-12-22**
 
 ## Open questions
 

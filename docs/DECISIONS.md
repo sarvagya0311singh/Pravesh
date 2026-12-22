@@ -748,17 +748,17 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - Main JS bundle: 637.49 kB before (190.74 kB gzip), 511.49 kB after (158.78 kB gzip).
 - **Found, not changed:** `buttonVariants(...)` used directly on a link doesn't merge Tailwind classes, so the base `text-sm` beats the size's `text-base`, and link-buttons app-wide render smaller than real buttons. New link-buttons in this milestone use `Button asChild`, which merges correctly. Fixing it everywhere (wrapping `buttonVariants` in `cn`) would change many screens at once, so it is left for the planning chat to decide.
 
-**D-076: Review of D-075** · 2026-12-23 · Accepted (planning chat)
+**D-076: Review of D-075** · 2026-12-22 · Accepted (planning chat)
 - D-075 is approved, with two fixes (Milestone 12, Part 1):
   - no "event changed" email or preview for an event that had already ended before the edit;
   - the editor doesn't save when the change preview fails for a network or server reason.
 - The app-wide link-button fix (`buttonVariants` merging Tailwind classes) is approved too.
 
-**D-077: The public site is a labelled demo** · 2026-12-23 · Accepted (planning chat)
+**D-077: The public site is a labelled demo** · 2026-12-22 · Accepted (planning chat)
 - The public site runs as a clearly labelled demo (`DEMO_MODE`), with sample events that stay upcoming.
 - Razorpay stays in test mode.
 
-**D-078: Milestone 12 builder choices** · 2026-12-23 · Proposed (builder, for the planning chat to review)
+**D-078: Milestone 12 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
 - **Review fixes (D-076):**
   - "Already ended" means `ends_at` is before the moment of the edit. Such an edit saves, but it sends no email and the preview lists no changes.
   - The editor's preview error says "We couldn't check who would be emailed about this change, so nothing was saved. Check your connection and try again." Pressing Save again retries.
@@ -766,14 +766,14 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - **Demo mode:**
   - `GET /api/site` returns `{"demo_mode": bool}`, public and cached for 60s. The frontend treats a failed call as "not a demo", so no page ever waits on it.
   - The notice is a 13px muted strip with a small flask icon, above the buyer header (inside `SiteHeader`). It appears on Discover, the event page, checkout, My tickets and not found. It isn't on the ticket QR page, the scanner, account, organiser or admin pages.
-  - The payment hint sits under Pay: "This is a demo, so use Razorpay's test card or UPI details. No real money is taken." It links to `https://razorpay.com/docs/payments/payments/test-card-details`, which answered 200 on 2026-12-23 and opens in a new tab.
+  - The payment hint sits under Pay: "This is a demo, so use Razorpay's test card or UPI details. No real money is taken." It links to `https://razorpay.com/docs/payments/payments/test-card-details`, which answered 200 on 2026-12-22 and opens in a new tab.
   - The email caveat ("Emails may not arrive on this demo site, but your tickets are always in My tickets.") follows the confirmation's "we've emailed" line and the "Email my tickets again" success message.
   - The demo job keeps the 5 published sample events (the seed's draft and cancelled ones are left out). It runs daily at 00:30 UTC (06:00 IST) and at worker start.
   - New editions get the slug `<seed slug>-e<YYYYMMDD of the new start>`, with `-2` to `-9` if that is taken. They start the same number of days ahead as in the seed.
   - Overlapping runs are serialised by `pg_advisory_xact_lock`; the unique slug is a second guard.
   - The demo organiser (`demo-organiser@example.com`) is created with no password hash. In production, a hash it already had is removed and its sessions are deleted. In development a `make seed` password is kept, so local logins still work.
   - The job never deletes or updates an event. Old editions stay: they show as past, and their tickets keep working.
-- **Tests:** `findBy*` now waits up to 5 seconds (`src/test/setup.ts`). Lazily loaded pages sometimes took over a second to import under the full parallel suite, which made the admin test flaky.
+- **Tests:** each frontend test may take up to 15 seconds (`testTimeout`), and `findBy*` now waits up to 5 seconds (`src/test/setup.ts`). Lazily loaded pages sometimes took over a second to import under the full parallel suite, which made the admin test flaky.
 - **Accessibility checks:**
   - `@axe-core/playwright` 4.14.1, pinned, in `e2e/` only. The rule set is WCAG 2.0, 2.1 and 2.2 A and AA. Only "serious" and "critical" problems fail; anything else is printed in the test output.
   - The checks run inside the existing journey (`e2e/tests/a11y.ts`) on 14 screens: login, Discover, event page, checkout (choose and hold), confirmation, My tickets, ticket, account, organiser list (empty and filled), editor, dashboard, attendees, scanner ("Valid") and admin.
@@ -795,4 +795,19 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
     - inline text links inside sentences ("Create an account"): WCAG exempts them.
     - The ticket stub's Add pill and stepper already had `::before` hit areas.
 - **Error states:** every screen shows an error after TanStack Query's three default retries, about 7 seconds. Their look varies (a card with "Try again" on buyer pages, an inline red line on the dashboard). That is listed in PROGRESS as an idea, not changed.
+- **Portfolio presentation:**
+  - `make screenshots` runs a second Playwright config (`e2e/playwright.screens.config.ts`, folder `e2e/screens/`) on the same throwaway e2e stack, so it never touches development data.
+  - `e2e/stack/screens_data.py` refuses to run unless `APP_ENV=test` and `DEMO_MODE=true`. It creates:
+    - the demo events, with the real demo-mode job;
+    - one extra edition tonight, so the scanner can say "Valid";
+    - six fictional `@example.com` buyers who pay through the real HTTP path and the e2e fake Razorpay. Their payment times are then moved back over 12 days so the chart looks real.
+  - The demo organiser gets a throwaway password on that database only.
+  - Images: five phone shots at 390×844 and the dashboard at 1280×1180, all at 2× and reduced motion. They are converted to WebP (quality 80, at most 1600px wide) with Pillow, which the backend already has, so nothing new is installed. The six images total 284 kB.
+  - The QR codes are signed with the e2e-only key, which is useless in production.
+  - README: one HTML table near the top with five phone shots in a row and the dashboard below, each with descriptive alt text.
+- **Share preview:**
+  - `index.html` has a meta description, `og:type`, `og:site_name`, `og:title`, `og:description`, `og:image` (1200×630, with alt text) and `twitter:card`.
+  - The image URL must be absolute. A tiny Vite plugin replaces `%SITE_URL%` at build time with `SITE_URL`, else `https://$VERCEL_PROJECT_PRODUCTION_URL` (set by Vercel on every build), else nothing (a relative `/og-image.png` locally). DEPLOY.md step 4 says when to set `SITE_URL`.
+  - The image is the event hero's marquee from DESIGN.md: spotlights, a gold frame with bulbs, "Pravesh" in Playfair with the bulb glow, and the velvet curtain with its gold stage edge. `make screenshots` draws it with the app's own fonts.
+  - It is excluded from the service-worker precache.
 

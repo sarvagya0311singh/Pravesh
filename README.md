@@ -7,8 +7,25 @@ staff scan them on their phones.
 The hard part of ticketing isn't the pages, it's the moment 500 people try to buy the last 100
 seats. Pravesh is built around that: **it never oversells, and a load test proves it.**
 
-> Status: Milestone 10a done. All features are built, with load and end-to-end tests and production
-> setup ready. Next: deploying it (Milestone 10b, [docs/DEPLOY.md](docs/DEPLOY.md)).
+> Status: Milestone 12 done. All features are built, with load, end-to-end and accessibility tests,
+> a labelled demo mode and production setup ready. Next: deploying it (Milestone 10b,
+> [docs/DEPLOY.md](docs/DEPLOY.md)).
+
+<table>
+  <tr>
+    <td><img src="docs/images/discover.webp" width="200" alt="Discover on a phone: city, category and date filters above poster cards for upcoming events, with a demo-site notice at the top."></td>
+    <td><img src="docs/images/event.webp" width="200" alt="An event page: a marquee-style poster for Sufi Nights at the Fort, the date and venue, and a gold bar to book one General ticket for ₹1,499."></td>
+    <td><img src="docs/images/checkout.webp" width="200" alt="Checkout: two seats held with a 10:00 countdown, the order total of ₹2,998, a Pay button and a hint to use Razorpay's test card details."></td>
+    <td><img src="docs/images/ticket.webp" width="200" alt="A ticket with a large QR code, the ticket code, Valid status, and buttons to add it to a calendar or email it again."></td>
+    <td><img src="docs/images/scanner.webp" width="200" alt="The door scanner after a scan: a full green screen with a tick, Valid, the buyer's first name, the tier and the ticket code."></td>
+  </tr>
+  <tr>
+    <td colspan="5"><img src="docs/images/dashboard.webp" alt="The organiser dashboard on a laptop: tickets sold, held and remaining, money in rupees, a table per tier, a bar chart of sales per day, and recent orders."></td>
+  </tr>
+</table>
+
+Screenshots come from `make screenshots` (demo data on a throwaway database; the QR codes are
+signed with a test-only key).
 
 ## What it does
 
@@ -190,7 +207,8 @@ If you change `FRONTEND_PORT`, update `CORS_ORIGINS` to match. For a one-off run
 ```bash
 make test       # pytest (needs `make up`; uses a separate pravesh_test database) + vitest
 make lint       # ruff, mypy, eslint, prettier, tsc
-make e2e        # Playwright in Chromium (needs `make up`)
+make e2e        # Playwright in Chromium, with accessibility checks (needs `make up`)
+make screenshots  # the README images and the share image, from demo data (needs `make up`)
 make loadtest   # k6: 500 buyers for 100 seats, gate off and on (needs `make up` and Docker)
 ```
 
@@ -200,7 +218,16 @@ Razorpay is faked on the server and Checkout is replaced in the browser, so no k
 needed. The journey:
 1. an organiser signs up, creates and publishes an event;
 2. a buyer signs up, finds it, books two tickets, pays and sees the ticket's QR;
-3. the organiser types the ticket's code into the scanner and gets **Valid**, then **Already used**.
+3. the organiser types the ticket's code into the scanner and gets **Valid**, then **Already used**;
+4. an admin opens the admin page.
+
+On the way, every screen (14 in all) is checked with axe-core, and serious or critical
+accessibility problems fail the test. The e2e API runs with `DEMO_MODE=true`.
+
+**Screenshots** (`make screenshots`) use the same throwaway stack. `e2e/stack/screens_data.py`
+creates the demo-mode sample events, fictional buyers and sales over the last days. The run
+then saves WebP images to `docs/images/` and the 1200×630 share image to
+`frontend/public/og-image.png`. Run it again whenever the UI changes.
 
 The first run downloads Chromium (on Linux it may ask you to run `npx playwright install-deps`
 once, in `e2e/`).

@@ -69,7 +69,7 @@ async def _has_upcoming_edition(
     return found is not None
 
 
-def _new_edition(spec: EventSpec, organiser_id: object, now: datetime) -> Event:
+def new_edition(spec: EventSpec, organiser_id: object, now: datetime) -> Event:
     starts = local_moment(spec, spec.days_ahead, *spec.start)
     return Event(
         slug=edition_slug(spec, starts),
@@ -135,7 +135,7 @@ async def ensure_demo_events(*, now: datetime, storage: Storage | None = None) -
         for spec in published_specs():
             if await _has_upcoming_edition(db, organiser.id, spec, now):
                 continue
-            event = _new_edition(spec, organiser.id, now)
+            event = new_edition(spec, organiser.id, now)
             slug = await _free_slug(db, event.slug)
             if slug is None:
                 logger.warning("demo: no free slug for %s today", spec.slug)

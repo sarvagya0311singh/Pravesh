@@ -88,6 +88,12 @@ git commit -am "chore(deploy): point Vercel at the server" && git push
 
 The site loads, but the API isn't running yet, so logging in fails until step 7.
 
+The share preview in `index.html` (`og:image`) needs the site's full address. On Vercel it is
+filled in at build time from `VERCEL_PROJECT_PRODUCTION_URL` (e.g. `https://pravesh.vercel.app`), so
+nothing needs setting. With a custom domain, add an environment variable `SITE_URL` (e.g.
+`https://tickets.example.com`, no trailing slash) to the Vercel project and redeploy. To check, open
+the live page source and look for `og:image`: it must start with `https://`.
+
 ## 5. Get the Razorpay test keys
 
 In the [Razorpay Dashboard](https://dashboard.razorpay.com), switch to **Test Mode** (toggle at the

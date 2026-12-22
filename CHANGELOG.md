@@ -5,6 +5,41 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-22 · Account B · main (Milestone 12)
+
+Milestone 12: demo mode and final polish (four commits).
+- **Decisions:**
+  - D-076: D-075 approved, with two fixes; the link-button fix approved.
+  - D-077: the public site is a labelled demo.
+  - D-078: the builder choices, for review.
+- **Review fixes (commit 1):**
+  - `events/service.py` sends no "event changed" email or preview for an event that had already ended (the edit still saves).
+  - `EventEditorPage` saves nothing when the preview fails for any reason but a 422, and says so.
+  - `buttonVariants` merges classes through `cn`, so link-buttons get 16px text.
+  - New tests: `test_event_emails.py` and `EventEditorPage.test.tsx`.
+- **Demo mode (commit 2):**
+  - The `DEMO_MODE` setting, in both `.env` examples; `GET /api/site` (`app/api/site.py`).
+  - `components/demo/DemoNotices.tsx` (the notice in `SiteHeader`, the payment hint, the email caveat) and `hooks/useSite.ts`.
+  - `app/demo.py` and the `keep_demo_events` worker cron (daily and at startup). `identity.ensure_passwordless_organiser`.
+  - 9 tests in `tests/test_demo.py`, plus 4 frontend tests. `findBy*` now waits up to 5 seconds, for lazily loaded pages.
+- **Accessibility and layout (commit 3):**
+  - `@axe-core/playwright` in `e2e/`; `tests/a11y.ts`; axe checks on 14 screens in the journey, plus a new admin step (`stack/cli.sh`, `stack/env.sh`, `tests/backend.ts`).
+  - Fixes:
+    - the sales chart's role;
+    - table scroll boxes made `relative`, so they no longer widen phone screens;
+    - `grid-cols-1` on single-column grids;
+    - `overflow-wrap` on `body`;
+    - the organiser header at 360px and the editor's action row;
+    - 44px hit areas for small buttons and links, and 44px dashboard inputs on phones.
+  - Larger ideas are listed in PROGRESS.
+- **Presentation (commit 4):**
+  - `make screenshots` (`playwright.screens.config.ts`, `screens/screenshots.spec.ts`, `stack/screens_data.py`, `stack/compress.py`) writes `docs/images/*.webp` and `frontend/public/og-image.png`.
+  - The README has a screenshot table.
+  - `index.html` has a meta description and Open Graph tags; `%SITE_URL%` is filled in by `vite.config.ts`. DEPLOY.md says when to set `SITE_URL`.
+- **Checks:**
+  - 395 backend and 166 frontend tests pass, and `make e2e` passes (4 of 4, with axe).
+  - There were no migrations this milestone.
+
 ## 2026-12-22 · Account B · main
 
 Milestone 11: finishing touches before deployment (four feature commits plus one CI fix).

@@ -14,9 +14,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, repoRoot, '')
   const frontendPort = Number(env.FRONTEND_PORT || 5180)
   const apiPort = Number(env.API_PORT || 8000)
+  // The site's public address, for the share image in index.html (it must be absolute).
+  // SITE_URL wins; on Vercel the production URL is used automatically. Locally it stays
+  // empty and the tag points at /og-image.png on the same site.
+  const siteUrl = (
+    env.SITE_URL ||
+    (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+  ).replace(/\/+$/, '')
 
   return {
     plugins: [
+      {
+        name: 'pravesh-site-url',
+        transformIndexHtml: (html: string) => html.replaceAll('%SITE_URL%', siteUrl),
+      },
       react(),
       tailwindcss(),
       // The check-in scanner as an installable app (D-056). The service worker precaches the
@@ -50,6 +61,8 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+          // The share image is for link previews only; the app never shows it.
+          globIgnores: ['og-image.png'],
           // The ZXing decoder (~1 MB) is precached so the scanner opens without a network.
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           navigateFallback: '/index.html',
@@ -94,6 +107,9 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
       css: false,
+      // findBy* waits up to 5s (src/test/setup.ts); a test gets room for a few such waits
+      // when the machine is busy (the default 5s would end it during the first).
+      testTimeout: 15_000,
     },
   }
 })

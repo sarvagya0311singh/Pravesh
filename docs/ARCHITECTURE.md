@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 11** (event change and reminder emails, account settings, ticket resend and calendar files, error screens and lazy-loaded pages; before that: the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-22.
+Status: **Milestone 12** (demo mode, accessibility checks in the e2e tests, layout fixes, screenshots and the share preview; before that: event change and reminder emails, account settings, ticket resend and calendar files, error screens and lazy-loaded pages; before that: the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-22.
 
 ## Tech stack
 
@@ -197,6 +197,8 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
 - `/forgot-password`, `/reset-password?token=` and `/verify-email?token=`: the auth email pages. "Forgot password?" is linked from `/login`.
 - The buyer header shows "My tickets" and "Account" when logged in. The confirmation screen links to `/tickets`.
 - A `*` route shows a not-found page. Every page sets `document.title`. Social preview tags need server rendering, so they come later.
+- **Share preview (Milestone 12):** `index.html` has a site-wide description and Open Graph tags; `%SITE_URL%` in the image URL is filled in at build time (`vite.config.ts`) from `SITE_URL` or Vercel's production URL. The image is `public/og-image.png`.
+- **Layout rules (Milestone 12):** single-column grids use `grid-cols-1`, table scroll boxes are `relative overflow-x-auto`, `body` has `overflow-wrap: break-word`, and `Button size="sm"` has a 44px `::before` hit area.
 - **Errors and loading (Milestone 11):**
   - Every route sits under one `errorElement` (`components/layout/RouteError.tsx`), and `main.tsx` wraps the app in `AppErrorBoundary`.
   - Both show `ErrorScreen`: "Something went wrong", or "This page didn't load" for a lazy file that failed to download, with "Reload" and "Go home". There is never a stack trace in production.
@@ -475,7 +477,11 @@ frontend/           React 19 + Vite 8 + TypeScript 6, Tailwind 4, shadcn/ui, Tan
   vite.config.ts    dev server on FRONTEND_PORT, proxy /api -> localhost:API_PORT (both read from the repo-root .env), *.trycloudflare.com allowed (phone testing), the PWA (VitePWA), preview on the same port, Vitest config
   vercel.json       Vercel rewrites (/api, /media to the server), SPA fallback, CSP and security headers
 e2e/                Playwright: playwright.config.ts starts stack/api.sh (APP_ENV=test, pravesh_e2e, Redis db 13,
-                    port 8190) and stack/web.sh (vite preview of the build, port 5190); tests/journey.spec.ts
+                    port 8190, DEMO_MODE on) and stack/web.sh (vite preview of the build, port 5190);
+                    tests/journey.spec.ts with axe checks (tests/a11y.ts); stack/env.sh (shared env) and
+                    stack/cli.sh (backend commands on the e2e database); playwright.screens.config.ts +
+                    screens/ + stack/screens_data.py + stack/compress.py (`make screenshots`)
+docs/images/        README screenshots (WebP, made by `make screenshots`)
 loadtest/           hold.js (k6), run.sh (`make loadtest`), results/ (saved JSON), out/ (git-ignored)
 deploy/             Caddyfile, backup.sh
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
@@ -490,5 +496,5 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Milestone 10b: the real deployment with the user (docs/DEPLOY.md), after the review of Milestone 11. The hosting choice is reopened: it must cost ₹0 permanently (D-074). Later: cloud storage for covers
+Milestone 10b: the real deployment with the user (docs/DEPLOY.md), after the review of Milestone 12 (D-078). The public site runs with `DEMO_MODE=true` (D-077). The hosting choice is reopened: it must cost ₹0 permanently (D-074). Later: cloud storage for covers
 (S3-compatible) if the single server's volume isn't enough, and server-rendered social previews (D-031).

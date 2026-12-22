@@ -9,6 +9,6 @@ export function getSite(signal?: AbortSignal): Promise<Site> {
   return apiFetch<Site>('/api/site', { signal })
 }
 
-/** Razorpay's official test card, UPI and netbanking details (checked 2026-12-23). */
+/** Razorpay's official test card, UPI and netbanking details (checked 2026-12-22). */
 export const RAZORPAY_TEST_DETAILS_URL =
   'https://razorpay.com/docs/payments/payments/test-card-details'

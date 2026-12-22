@@ -8,7 +8,7 @@
 FRONTEND_PORT ?= $(or $(shell sed -n 's/^FRONTEND_PORT=//p' .env 2>/dev/null),5180)
 API_PORT ?= $(or $(shell sed -n 's/^API_PORT=//p' .env 2>/dev/null),8000)
 
-.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend frontend-preview install test test-backend test-frontend lint lint-backend lint-frontend loadtest e2e
+.PHONY: help up down migrate seed create-admin ticket-key backend worker frontend frontend-preview install test test-backend test-frontend lint lint-backend lint-frontend loadtest e2e screenshots
 
 help:
 	@echo "make up        Start Postgres and Redis (docker compose)"
@@ -26,8 +26,8 @@ help:
 	@echo "make test      Run backend and frontend tests"
 	@echo "make lint      Run linters, formatters (check mode) and type checks"
 	@echo "make loadtest  k6 load test: 500 buyers for 100 seats, gate off then on (needs make up)"
-	@echo "make e2e       Playwright end-to-end tests in a real browser (needs make up)"
-	@echo "make e2e       Playwright end-to-end tests against the built app (needs make up)"
+	@echo "make e2e       Playwright end-to-end tests against the built app, with accessibility checks (needs make up)"
+	@echo "make screenshots  README images in docs/images/ and the share image, from demo data (needs make up)"
 
 up:
 	docker compose up -d --wait --quiet-pull
@@ -90,3 +90,8 @@ loadtest:
 # Redis db 13) and the built frontend, then drives Chromium through the main journey.
 e2e:
 	cd e2e && npm install --no-fund --no-audit && npx playwright install chromium && npx playwright test
+
+# Portfolio images (Milestone 12): the e2e stack with demo data (e2e/stack/screens_data.py),
+# saved as WebP in docs/images/ plus frontend/public/og-image.png. Safe to run again.
+screenshots:
+	cd e2e && npm install --no-fund --no-audit && npx playwright install chromium && npx playwright test -c playwright.screens.config.ts
