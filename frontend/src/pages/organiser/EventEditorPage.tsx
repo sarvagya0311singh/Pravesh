@@ -109,7 +109,7 @@ function Editor({ event }: { event: EventDetail }) {
             <span>{formatEventDateTime(event.starts_at, event.timezone)}</span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {event.status !== 'draft' && (
             <Link
               to={`/organiser/events/${event.id}/dashboard`}
@@ -187,7 +187,7 @@ function Editor({ event }: { event: EventDetail }) {
         {locked && <FormAlert message="This event is cancelled, so it can't be changed." />}
       </div>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex flex-col gap-6">
           <section className="rounded-lg border border-border bg-card p-5">
             <h2 className="mb-4 text-[17px] font-semibold">Details</h2>

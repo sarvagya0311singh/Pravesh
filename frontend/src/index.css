@@ -182,6 +182,9 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* A word longer than its box (a long title, an email) breaks instead of pushing the
+       page sideways. Ordinary words still wrap only at spaces. */
+    overflow-wrap: break-word;
   }
 }
 

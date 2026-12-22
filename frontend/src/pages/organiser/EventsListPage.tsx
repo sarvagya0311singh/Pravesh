@@ -74,7 +74,7 @@ export function EventsListPage() {
             </p>
           </section>
         ) : events ? (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full min-w-[760px] text-[13px]">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">

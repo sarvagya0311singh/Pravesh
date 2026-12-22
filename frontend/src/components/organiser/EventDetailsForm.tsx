@@ -91,7 +91,7 @@ export function EventDetailsForm({
 
   return (
     <form noValidate onSubmit={submit}>
-      <fieldset disabled={disabled} className="grid gap-4 md:grid-cols-2">
+      <fieldset disabled={disabled} className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <FormAlert message={Object.keys(server).length ? null : errorMessage(error)} />
         <InputField
           className="md:col-span-2"

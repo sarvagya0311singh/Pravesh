@@ -60,7 +60,7 @@ function PromoForm({ event, onDone }: { event: EventDetail; onDone: () => void }
       noValidate
       onSubmit={submit}
       aria-label="New promo code"
-      className="bg-raised/40 grid gap-4 rounded-md border border-border p-4 md:grid-cols-4"
+      className="bg-raised/40 grid grid-cols-1 gap-4 rounded-md border border-border p-4 md:grid-cols-4"
     >
       <FormAlert message={Object.keys(server).length ? null : errorMessage(save.error)} />
       <InputField
@@ -123,52 +123,55 @@ export function PromoSection({ event, disabled }: { event: EventDetail; disabled
         <FormAlert message={errorMessage(toggle.error)} />
       </div>
       {event.promo_codes.length > 0 && (
-        <table className="mt-3 w-full text-[13px]">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th scope="col" className="h-9 pr-3 font-medium">
-                Code
-              </th>
-              <th scope="col" className="pr-3 font-medium">
-                Discount
-              </th>
-              <th scope="col" className="pr-3 font-medium">
-                Limit
-              </th>
-              <th scope="col" className="pr-3 font-medium">
-                Status
-              </th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {event.promo_codes.map((promo) => (
-              <tr key={promo.id}>
-                <td className="py-1.5 pr-3 font-medium tracking-wide">{promo.code}</td>
-                <td className="pr-3">{describePromo(promo, formatRupees)}</td>
-                <td className="pr-3 text-text-secondary">
-                  {promo.max_uses ? `${promo.max_uses.toLocaleString('en-IN')} uses` : 'No limit'}
-                </td>
-                <td
-                  className={promo.is_active ? 'pr-3 text-success' : 'pr-3 text-muted-foreground'}
-                >
-                  {promo.is_active ? 'Active' : 'Inactive'}
-                </td>
-                <td className="text-right">
-                  <Button
-                    variant="ghost"
-                    disabled={disabled || toggle.isPending}
-                    onClick={() => toggle.mutate({ id: promo.id, active: !promo.is_active })}
-                  >
-                    {promo.is_active ? 'Deactivate' : 'Activate'}
-                  </Button>
-                </td>
+        // Scrolls sideways on a phone instead of pushing the page wider.
+        <div className="relative mt-3 overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-border text-left text-muted-foreground">
+                <th scope="col" className="h-9 pr-3 font-medium">
+                  Code
+                </th>
+                <th scope="col" className="pr-3 font-medium">
+                  Discount
+                </th>
+                <th scope="col" className="pr-3 font-medium">
+                  Limit
+                </th>
+                <th scope="col" className="pr-3 font-medium">
+                  Status
+                </th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {event.promo_codes.map((promo) => (
+                <tr key={promo.id}>
+                  <td className="py-1.5 pr-3 font-medium tracking-wide">{promo.code}</td>
+                  <td className="pr-3">{describePromo(promo, formatRupees)}</td>
+                  <td className="pr-3 text-text-secondary">
+                    {promo.max_uses ? `${promo.max_uses.toLocaleString('en-IN')} uses` : 'No limit'}
+                  </td>
+                  <td
+                    className={promo.is_active ? 'pr-3 text-success' : 'pr-3 text-muted-foreground'}
+                  >
+                    {promo.is_active ? 'Active' : 'Inactive'}
+                  </td>
+                  <td className="text-right">
+                    <Button
+                      variant="ghost"
+                      disabled={disabled || toggle.isPending}
+                      onClick={() => toggle.mutate({ id: promo.id, active: !promo.is_active })}
+                    >
+                      {promo.is_active ? 'Deactivate' : 'Activate'}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <div className="mt-4">
         {adding ? (

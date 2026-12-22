@@ -5,10 +5,16 @@
  * 2. a buyer signs up, finds the event on Discover, picks two tickets, holds them, pays
  *    (Razorpay Checkout is replaced in the browser by a test double; the server confirms the
  *    payment through a signed webhook, as Razorpay would) and sees a ticket with its QR;
- * 3. the organiser types that ticket's code into the scanner: Valid, then Already used.
+ * 3. the organiser types that ticket's code into the scanner: Valid, then Already used;
+ * 4. an admin opens the admin page.
+ * Every screen on the way is checked with axe (expectAccessible): serious or critical
+ * accessibility problems fail the test.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
+import { promoteToAdmin } from './backend'
+
+import { expectAccessible } from './a11y'
 import { fakeRazorpayCheckout } from './razorpay-double'
 
 test.describe.configure({ mode: 'serial' })
@@ -58,10 +64,14 @@ test('an organiser creates and publishes an event', async ({ browser }) => {
   await signUp(page, organiser)
 
   await page.goto('/account')
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible()
+  await expectAccessible(page, 'account')
   await page.getByLabel('Organiser name', { exact: true }).fill('Laugh Riot Live')
   await page.getByRole('button', { name: 'Become an organiser' }).click()
   await page.getByRole('link', { name: 'Open the organiser dashboard' }).click()
   await expect(page).toHaveURL(/\/organiser$/)
+  await expect(page.getByRole('heading', { name: 'Your events' })).toBeVisible()
+  await expectAccessible(page, 'organiser list (empty)')
 
   await page.getByRole('link', { name: 'Create event' }).first().click()
   await page.getByLabel('Title', { exact: true }).fill(EVENT_TITLE)
@@ -87,19 +97,30 @@ test('an organiser creates and publishes an event', async ({ browser }) => {
   await page.getByRole('button', { name: 'Publish event' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Publish event' }).click()
   await expect(page.getByText('Published').first()).toBeVisible()
+  await expectAccessible(page, 'event editor')
+
+  await page.goto('/organiser')
+  await expect(page.getByRole('link', { name: new RegExp(EVENT_TITLE) }).first()).toBeVisible()
+  await expectAccessible(page, 'organiser list')
 })
 
 test('a buyer finds the event, pays and gets a ticket with a QR code', async ({ browser }) => {
   const page = await newPage(browser)
   await fakeRazorpayCheckout(page)
+  await page.goto('/login')
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
+  await expectAccessible(page, 'login')
   await signUp(page, buyer)
 
   await page.goto('/')
+  await expect(page.getByRole('link', { name: new RegExp(EVENT_TITLE) }).first()).toBeVisible()
+  await expectAccessible(page, 'Discover')
   await page
     .getByRole('link', { name: new RegExp(EVENT_TITLE) })
     .first()
     .click()
   await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+  await expectAccessible(page, 'event page')
 
   await page.getByRole('button', { name: 'Add General ticket' }).first().click()
   await page.getByRole('button', { name: 'Add one more General ticket' }).first().click()
@@ -109,13 +130,18 @@ test('a buyer finds the event, pays and gets a ticket with a QR code', async ({ 
     .click()
 
   await expect(page.getByText('Total for 2 tickets')).toBeVisible()
+  await expectAccessible(page, 'checkout (choose)')
   await page.getByRole('button', { name: 'Reserve tickets' }).click()
   await expect(page).toHaveURL(/order=/)
+  await expect(page.getByRole('timer')).toBeVisible()
+  await expectAccessible(page, 'checkout (hold)')
   await page.getByRole('button', { name: 'Pay ₹998' }).click()
   await expect(page.getByText('You’re in!')).toBeVisible()
+  await expectAccessible(page, 'confirmation')
 
   await page.goto('/tickets')
   await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
+  await expectAccessible(page, 'My tickets')
   await page
     .getByRole('link', { name: /General/ })
     .first()
@@ -125,10 +151,18 @@ test('a buyer finds the event, pays and gets a ticket with a QR code', async ({ 
   const label = (await qr.getAttribute('aria-label')) ?? ''
   ticketCode = label.match(/[0-9A-Z]{4}-[0-9A-Z]{4}/)?.[0] ?? ''
   expect(ticketCode).not.toBe('')
+  await expectAccessible(page, 'ticket')
 })
 
 test('the organiser checks the ticket in once, and a second scan says Already used', async () => {
   const page = organiserPage
+  await page.goto(`/organiser/events/${eventId}/dashboard`)
+  await expect(page.getByRole('heading', { name: 'Sales over time' })).toBeVisible()
+  await expectAccessible(page, 'dashboard')
+  await page.goto(`/organiser/events/${eventId}/attendees`)
+  await expect(page.getByText(buyer.email).first()).toBeVisible()
+  await expectAccessible(page, 'attendees')
+
   await page.goto(`/scan/${eventId}`)
 
   async function typeCode() {
@@ -141,8 +175,18 @@ test('the organiser checks the ticket in once, and a second scan says Already us
 
   await typeCode()
   await expect(page.getByText('Valid')).toBeVisible()
+  await expectAccessible(page, 'scanner (Valid)')
   await expect(page.getByText('Valid')).toBeHidden({ timeout: 10_000 })
 
   await typeCode()
   await expect(page.getByText('Already used')).toBeVisible()
+})
+
+test('an admin opens the admin page', async () => {
+  const page = organiserPage
+  promoteToAdmin(organiser.email)
+  await page.goto('/admin')
+  await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible()
+  await expect(page.getByText(buyer.email).first()).toBeVisible()
+  await expectAccessible(page, 'admin')
 })

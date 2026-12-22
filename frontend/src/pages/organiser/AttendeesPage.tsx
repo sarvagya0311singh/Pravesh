@@ -58,7 +58,7 @@ function StatusCell({ a, timeZone }: { a: Attendee; timeZone: string }) {
 }
 
 const field =
-  'h-10 rounded-md border border-border bg-raised px-3 text-sm outline-none focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-gold/30'
+  'h-11 max-w-full lg:h-10 rounded-md border border-border bg-raised px-3 text-sm outline-none focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-gold/30'
 
 export function AttendeesPage() {
   const { eventId = '' } = useParams()
@@ -180,7 +180,7 @@ export function AttendeesPage() {
 
       <div className="mt-4">
         <FormAlert message={errorMessage(list.error)} />
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+        <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
           <table className="w-full min-w-[960px] text-[13px]">
             <caption className="sr-only">Attendees, one row per ticket</caption>
             <thead>

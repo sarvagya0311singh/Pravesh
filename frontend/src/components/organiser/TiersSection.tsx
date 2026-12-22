@@ -112,7 +112,7 @@ export function TierForm({
       noValidate
       onSubmit={submit}
       aria-label={tier ? `Edit ${tier.name}` : 'New ticket tier'}
-      className="bg-raised/40 grid gap-4 rounded-md border border-border p-4 md:grid-cols-4"
+      className="bg-raised/40 grid grid-cols-1 gap-4 rounded-md border border-border p-4 md:grid-cols-4"
     >
       <FormAlert message={Object.keys(server).length ? null : errorMessage(save.error)} />
       <InputField
@@ -219,92 +219,97 @@ export function TiersSection({ event, disabled }: { event: EventDetail; disabled
       </div>
 
       {event.tiers.length > 0 && (
-        <table className="mt-3 w-full text-[13px]">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th scope="col" className="h-9 pr-3 font-medium">
-                Tier
-              </th>
-              <th scope="col" className="pr-3 text-right font-medium">
-                Price
-              </th>
-              <th scope="col" className="pr-3 text-right font-medium">
-                Quantity
-              </th>
-              <th scope="col" className="pr-3 font-medium">
-                On sale
-              </th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {event.tiers.map((tier, index) =>
-              editing === tier.id ? (
-                <tr key={tier.id}>
-                  <td colSpan={5} className="py-3">
-                    <TierForm event={event} tier={tier} onDone={() => setEditing(null)} />
-                  </td>
-                </tr>
-              ) : (
-                <tr key={tier.id}>
-                  <td className="py-1.5 pr-3">
-                    <div className="font-medium">{tier.name}</div>
-                    {tier.description && (
-                      <div className="text-muted-foreground">{tier.description}</div>
-                    )}
-                  </td>
-                  <td className="pr-3 text-right tabular-nums">{formatRupees(tier.price_paise)}</td>
-                  <td className="pr-3 text-right tabular-nums">{num(tier.quantity)}</td>
-                  <td className="pr-3 text-text-secondary">{saleWindow(tier, event.timezone)}</td>
-                  <td className="text-right whitespace-nowrap">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Move ${tier.name} up`}
-                      disabled={disabled || index === 0 || reorder.isPending}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Move ${tier.name} down`}
-                      disabled={disabled || index === event.tiers.length - 1 || reorder.isPending}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Edit ${tier.name}`}
-                      disabled={disabled}
-                      onClick={() => setEditing(tier.id)}
-                    >
-                      <Pencil />
-                    </Button>
-                    <ConfirmButton
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete ${tier.name}`}
-                      disabled={disabled || remove.isPending}
-                      title={`Delete “${tier.name}”?`}
-                      description="This tier and its settings will be removed."
-                      confirmLabel="Delete tier"
-                      destructive
-                      onConfirm={() => remove.mutate(tier.id)}
-                    >
-                      <Trash2 />
-                    </ConfirmButton>
-                  </td>
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
+        // Scrolls sideways on a phone instead of pushing the page wider.
+        <div className="relative mt-3 overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-border text-left text-muted-foreground">
+                <th scope="col" className="h-9 pr-3 font-medium">
+                  Tier
+                </th>
+                <th scope="col" className="pr-3 text-right font-medium">
+                  Price
+                </th>
+                <th scope="col" className="pr-3 text-right font-medium">
+                  Quantity
+                </th>
+                <th scope="col" className="pr-3 font-medium">
+                  On sale
+                </th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {event.tiers.map((tier, index) =>
+                editing === tier.id ? (
+                  <tr key={tier.id}>
+                    <td colSpan={5} className="py-3">
+                      <TierForm event={event} tier={tier} onDone={() => setEditing(null)} />
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={tier.id}>
+                    <td className="py-1.5 pr-3">
+                      <div className="font-medium">{tier.name}</div>
+                      {tier.description && (
+                        <div className="text-muted-foreground">{tier.description}</div>
+                      )}
+                    </td>
+                    <td className="pr-3 text-right tabular-nums">
+                      {formatRupees(tier.price_paise)}
+                    </td>
+                    <td className="pr-3 text-right tabular-nums">{num(tier.quantity)}</td>
+                    <td className="pr-3 text-text-secondary">{saleWindow(tier, event.timezone)}</td>
+                    <td className="text-right whitespace-nowrap">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Move ${tier.name} up`}
+                        disabled={disabled || index === 0 || reorder.isPending}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Move ${tier.name} down`}
+                        disabled={disabled || index === event.tiers.length - 1 || reorder.isPending}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ArrowDown />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit ${tier.name}`}
+                        disabled={disabled}
+                        onClick={() => setEditing(tier.id)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <ConfirmButton
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${tier.name}`}
+                        disabled={disabled || remove.isPending}
+                        title={`Delete “${tier.name}”?`}
+                        description="This tier and its settings will be removed."
+                        confirmLabel="Delete tier"
+                        destructive
+                        onConfirm={() => remove.mutate(tier.id)}
+                      >
+                        <Trash2 />
+                      </ConfirmButton>
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <div className="mt-4">

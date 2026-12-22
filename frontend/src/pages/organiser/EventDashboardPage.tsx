@@ -187,7 +187,7 @@ function DashboardBody({ data }: { data: Dashboard }) {
     <div className="mt-6 flex flex-col gap-4">
       <FailedRefunds eventId={event.id} data={data} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Panel title="Tickets">
           <dl className="grid grid-cols-3 gap-4">
             <Figure
@@ -217,7 +217,7 @@ function DashboardBody({ data }: { data: Dashboard }) {
       </div>
 
       <Panel title="Tiers">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[560px] text-[13px]">
             <thead>
               <tr className="border-b border-border text-left text-muted-foreground">
@@ -259,7 +259,7 @@ function DashboardBody({ data }: { data: Dashboard }) {
         </div>
       </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <Panel title="Sales over time">
           <SalesChart days={data.sales_by_day} timeZone={event.timezone} />
         </Panel>
@@ -300,12 +300,12 @@ function DashboardBody({ data }: { data: Dashboard }) {
         </Panel>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <Panel title="Recent orders">
           {data.recent_orders.length === 0 ? (
             <p className="text-sm text-muted-foreground">No orders yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[620px] text-[13px]">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">

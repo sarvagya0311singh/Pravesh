@@ -22,11 +22,14 @@ export function EventTabs({
     )
   return (
     <div>
-      <Link to="/organiser" className="text-[13px] text-muted-foreground hover:text-foreground">
+      <Link
+        to="/organiser"
+        className="relative text-[13px] text-muted-foreground before:absolute before:-inset-x-2 before:-inset-y-3.5 hover:text-foreground"
+      >
         ← All events
       </Link>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="font-display text-[28px] leading-[1.15] font-bold">{event.title}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
             <StatusChip status={event.status} />

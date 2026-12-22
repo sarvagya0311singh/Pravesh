@@ -83,8 +83,10 @@ export function SalesChart({
       ) : (
         <figure className="mt-2">
           <div className="relative">
+            {/* A labelled group, not role="img": an image hides its children, but each bar
+                is a focusable button that must be announced (axe: nested-interactive). */}
             <div
-              role="img"
+              role="group"
               aria-label={`Tickets sold per day. ${summary}`}
               className="flex items-end gap-0.5 border-b border-border"
               style={{ height: HEIGHT }}

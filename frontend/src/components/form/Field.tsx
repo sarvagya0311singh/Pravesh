@@ -62,7 +62,7 @@ export function InputField({
 }: FieldBits & Omit<ComponentProps<'input'>, 'id'>) {
   return (
     <Field label={label} error={error} hint={hint} className={className}>
-      {(a11y) => <input {...a11y} {...props} className={cn(control, 'h-10')} />}
+      {(a11y) => <input {...a11y} {...props} className={cn(control, 'h-11 lg:h-10')} />}
     </Field>
   )
 }
@@ -78,7 +78,7 @@ export function SelectField({
   return (
     <Field label={label} error={error} hint={hint} className={className}>
       {(a11y) => (
-        <select {...a11y} {...props} className={cn(control, 'h-10 pr-8')}>
+        <select {...a11y} {...props} className={cn(control, 'h-11 pr-8 lg:h-10')}>
           {children}
         </select>
       )}

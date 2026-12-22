@@ -774,3 +774,25 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - The demo organiser (`demo-organiser@example.com`) is created with no password hash. In production, a hash it already had is removed and its sessions are deleted. In development a `make seed` password is kept, so local logins still work.
   - The job never deletes or updates an event. Old editions stay: they show as past, and their tickets keep working.
 - **Tests:** `findBy*` now waits up to 5 seconds (`src/test/setup.ts`). Lazily loaded pages sometimes took over a second to import under the full parallel suite, which made the admin test flaky.
+- **Accessibility checks:**
+  - `@axe-core/playwright` 4.14.1, pinned, in `e2e/` only. The rule set is WCAG 2.0, 2.1 and 2.2 A and AA. Only "serious" and "critical" problems fail; anything else is printed in the test output.
+  - The checks run inside the existing journey (`e2e/tests/a11y.ts`) on 14 screens: login, Discover, event page, checkout (choose and hold), confirmation, My tickets, ticket, account, organiser list (empty and filled), editor, dashboard, attendees, scanner ("Valid") and admin.
+  - For the admin page, the test promotes the organiser with the real `create-admin` CLI on the e2e database (`e2e/stack/cli.sh`, sharing `env.sh` with `api.sh`).
+  - The e2e API runs with `DEMO_MODE=true`, so the demo notice and payment hint are checked too.
+  - Found and fixed: the sales chart was `role="img"` around focusable bars, which hid them from screen readers. It is now a labelled `role="group"`.
+- **Layout fixes from the 360px and 1280px sweep** (each screen with real data, long text, empty lists and server errors):
+  - Tables in `overflow-x-auto` wrappers are now `relative`. Their absolutely positioned screen-reader labels escaped the scroll box and widened the whole page on phones: this affected the organiser list, attendees, dashboard and admin pages. The editor's tier and promo tables and the admin users table got the same scroll wrapper.
+  - Single-column grids got `grid-cols-1`, so a wide table or a long word can't stretch a grid item past the screen. This covers Discover, the dashboard, the editor and its forms, and admin.
+  - `overflow-wrap: break-word` on `body`: a word longer than its box breaks instead of pushing the page sideways.
+  - The organiser header truncates the organiser name and uses 20px side padding below 640px. The editor's action buttons wrap.
+  - Touch targets reach 44px without looking different:
+    - `Button size="sm"` (28px, used for pagination, "Show as table", Refund and Suspend) gets a `::before` hit area;
+    - "← All events" gets a `::before` hit area;
+    - the header nav links get `min-w-11`;
+    - dashboard inputs and selects are 44px below 1024px and keep DESIGN.md's 40px on desktop.
+  - Left as they are:
+    - the chart's bars (22px wide at 360px): the table view is the touch-friendly alternative;
+    - inline text links inside sentences ("Create an account"): WCAG exempts them.
+    - The ticket stub's Add pill and stepper already had `::before` hit areas.
+- **Error states:** every screen shows an error after TanStack Query's three default retries, about 7 seconds. Their look varies (a card with "Try again" on buyer pages, an inline red line on the dashboard). That is listed in PROGRESS as an idea, not changed.
+

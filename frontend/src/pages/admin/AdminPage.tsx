@@ -107,32 +107,35 @@ function Users() {
         value={q}
         maxLength={100}
         onChange={(e) => setQ(e.target.value)}
-        className="bg-raised mt-1.5 h-10 w-full max-w-sm rounded-md border border-border px-3 text-sm outline-none focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-gold/30"
+        className="bg-raised mt-1.5 h-11 w-full max-w-sm rounded-md border border-border px-3 text-sm outline-none focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-gold/30 lg:h-10"
       />
       <FormAlert message={errorMessage(error)} />
-      <table className="mt-3 w-full text-[13px]">
-        <thead>
-          <tr className="border-b border-border text-left text-muted-foreground">
-            <th scope="col" className="h-10 font-medium">
-              User
-            </th>
-            <th scope="col" className="font-medium">
-              Role
-            </th>
-            <th scope="col" className="font-medium">
-              Status
-            </th>
-            <th scope="col">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {data?.items.map((u) => (
-            <UserRow key={u.id} u={u} me={user?.id} />
-          ))}
-        </tbody>
-      </table>
+      {/* Scrolls sideways on a phone instead of pushing the page wider. */}
+      <div className="relative mt-3 overflow-x-auto">
+        <table className="w-full text-[13px]">
+          <thead>
+            <tr className="border-b border-border text-left text-muted-foreground">
+              <th scope="col" className="h-10 font-medium">
+                User
+              </th>
+              <th scope="col" className="font-medium">
+                Role
+              </th>
+              <th scope="col" className="font-medium">
+                Status
+              </th>
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {data?.items.map((u) => (
+              <UserRow key={u.id} u={u} me={user?.id} />
+            ))}
+          </tbody>
+        </table>
+      </div>
       {data && data.items.length === 0 && (
         <p className="mt-3 text-sm text-muted-foreground">No users match.</p>
       )}
@@ -231,7 +234,7 @@ function Events() {
   return (
     <Section title="All events">
       <FormAlert message={errorMessage(error)} />
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[640px] text-[13px]">
           <thead>
             <tr className="border-b border-border text-left text-muted-foreground">
@@ -283,7 +286,7 @@ export function AdminPage() {
   return (
     <OrganiserLayout>
       <h1 className="text-xl leading-[1.3] font-semibold">Admin</h1>
-      <div className="mt-6 grid gap-4 xl:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Attention />
         <Users />
       </div>

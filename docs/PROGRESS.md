@@ -109,6 +109,13 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
 
 ### Later
 
+Ideas from the Milestone 12 visual check (not done, because they would be redesigns):
+- [ ] One error pattern everywhere: buyer pages show a card with "Try again", while the dashboard and admin show an inline red line with no retry button.
+- [ ] Fail faster: a server error waits for three automatic retries (about 7 seconds) before the error shows. Retrying only network errors would show server errors at once.
+- [ ] On phones, show the organiser tables (events, attendees, orders) as stacked cards instead of sideways-scrolling tables.
+- [ ] Clamp long venue lines on Discover cards to two lines, like the titles.
+
+
 - [ ] **Run the README quickstart on a Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`). The Mac setup is paused (D-073).
 - [ ] TypeScript 7: pinned to 6.0 until typescript-eslint supports 7.
 - [ ] Open Graph preview tags for event pages (need server rendering, D-031).

@@ -96,7 +96,7 @@ test('the dashboard shows server numbers with ₹ and Indian grouping', async ()
   const tickets = screen.getByRole('region', { name: 'Tickets' })
   expect(within(tickets).getByText('1,240')).toBeInTheDocument()
   expect(within(tickets).getByText('of 2,000')).toBeInTheDocument()
-  expect(screen.getByRole('img', { name: /Tickets sold per day\. 3 days/ })).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: /Tickets sold per day\. 3 days/ })).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Show as table' }))
   const table = screen.getByRole('table', { name: 'Tickets sold per day' })

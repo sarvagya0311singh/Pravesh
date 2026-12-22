@@ -19,7 +19,7 @@ function ChipRow({ label, children }: { label: string; children: ReactNode }) {
     <div
       role="group"
       aria-label={label}
-      className="-mx-5 flex [scrollbar-width:none] gap-2 overflow-x-auto px-5 lg:mx-0 lg:flex-wrap lg:px-0"
+      className="relative -mx-5 flex [scrollbar-width:none] gap-2 overflow-x-auto px-5 lg:mx-0 lg:flex-wrap lg:px-0"
     >
       {children}
     </div>
@@ -33,7 +33,7 @@ function Placeholders() {
       <p role="status" className="sr-only">
         Loading events…
       </p>
-      <ul aria-hidden className="grid gap-10 md:grid-cols-2 lg:grid-cols-3">
+      <ul aria-hidden className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <li key={i}>
             <div className="aspect-[16/9] rounded-lg bg-card" />
@@ -194,7 +194,7 @@ export function DiscoverPage() {
             </div>
           ) : (
             <>
-              <ul className="grid gap-10 md:grid-cols-2 lg:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-3">
                 {events.map((event) => (
                   <EventCard key={event.slug} event={event} />
                 ))}
