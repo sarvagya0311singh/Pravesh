@@ -19,8 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.events.hooks import (
+    EventChange,
     after_event_cancelled,
+    counts_ticket_holders,
     on_event_cancelled,
+    on_event_changed,
     on_seats_released,
     run_cancel_hooks,
     run_seat_hooks,
@@ -164,21 +167,39 @@ async def event_details(
     if not wanted:
         return {}
     rows = await db.scalars(select(Event).where(Event.id.in_(wanted)))
-    return {
-        e.id: EventDetails(
-            id=e.id,
-            slug=e.slug,
-            title=e.title,
-            status=e.status,
-            starts_at=e.starts_at,
-            ends_at=e.ends_at,
-            timezone=e.timezone,
-            venue_name=e.venue_name,
-            venue_address=e.venue_address,
-            city=e.city,
+    return {e.id: _details(e) for e in rows}
+
+
+def _details(e: Event) -> EventDetails:
+    return EventDetails(
+        id=e.id,
+        slug=e.slug,
+        title=e.title,
+        status=e.status,
+        starts_at=e.starts_at,
+        ends_at=e.ends_at,
+        timezone=e.timezone,
+        venue_name=e.venue_name,
+        venue_address=e.venue_address,
+        city=e.city,
+    )
+
+
+async def published_starting_between(
+    db: AsyncSession, after: datetime, until: datetime
+) -> list[EventDetails]:
+    """Published events starting after `after` and no later than `until` (the reminder cron,
+    Milestone 11). Drafts, cancelled events and events already under way are never in it."""
+    rows = await db.scalars(
+        select(Event)
+        .where(
+            Event.status == EventStatus.PUBLISHED,
+            Event.starts_at > after,
+            Event.starts_at <= until,
         )
-        for e in rows
-    }
+        .order_by(Event.starts_at)
+    )
+    return [_details(e) for e in rows]
 
 
 async def lock_for_booking(db: AsyncSession, event_id: uuid.UUID) -> EventStatus | None:
@@ -343,19 +364,23 @@ __all__ = [
     "CheckoutEvent",
     "CheckoutTier",
     "EventBrief",
+    "EventChange",
     "EventDetails",
     "EventStatus",
     "Promo",
     "Reserved",
     "after_event_cancelled",
     "checkout_event",
+    "counts_ticket_holders",
     "event_briefs",
     "event_details",
     "find_promo",
     "gate_counts",
     "lock_for_booking",
     "on_event_cancelled",
+    "on_event_changed",
     "on_seats_released",
+    "published_starting_between",
     "release_promo_uses",
     "release_seats",
     "remaining_seats",

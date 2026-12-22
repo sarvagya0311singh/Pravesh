@@ -2,6 +2,7 @@ import { ChartColumn, ChevronLeft, ExternalLink, ScanLine } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { FormAlert } from '@/components/auth/FormAlert'
+import { ChangeNoticeDialog } from '@/components/organiser/ChangeNoticeDialog'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
 import { CoverSection } from '@/components/organiser/CoverSection'
 import { EventDetailsForm } from '@/components/organiser/EventDetailsForm'
@@ -17,12 +18,15 @@ import { errorMessage } from '@/lib/errors'
 import {
   cancelEvent,
   deleteEvent,
+  previewEventChange,
   publishEvent,
   updateEvent,
+  type ChangePreview,
   type EventDetail,
   type EventInput,
 } from '@/lib/events'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
 function BackLink() {
   return (
@@ -50,6 +54,31 @@ function Editor({ event }: { event: EventDetail }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const save = useEventMutation(event.id, (input: EventInput) => updateEvent(event.id, input))
+  // A published event's date, time or place changing emails its ticket holders, so ask first.
+  const [pendingChange, setPendingChange] = useState<{
+    input: EventInput
+    preview: ChangePreview
+  } | null>(null)
+  const preview = useMutation({
+    mutationFn: (input: EventInput) => previewEventChange(event.id, input),
+  })
+  function submitDetails(input: EventInput) {
+    if (event.status !== 'published') {
+      save.mutate(input)
+      return
+    }
+    preview.mutate(input, {
+      onSuccess: (result) => {
+        if (result.changes.length > 0 && result.recipients > 0) {
+          setPendingChange({ input, preview: result })
+        } else {
+          save.mutate(input)
+        }
+      },
+      // The save itself reports any problem next to the right field.
+      onError: () => save.mutate(input),
+    })
+  }
   const publish = useEventMutation(event.id, () => publishEvent(event.id))
   const cancel = useEventMutation(event.id, () => cancelEvent(event.id))
   const remove = useMutation({
@@ -159,8 +188,8 @@ function Editor({ event }: { event: EventDetail }) {
             <EventDetailsForm
               key={event.updated_at}
               event={event}
-              onSubmit={(input) => save.mutate(input)}
-              pending={save.isPending}
+              onSubmit={submitDetails}
+              pending={save.isPending || preview.isPending}
               error={save.error}
               submitLabel="Save details"
               // Gold is for the one primary action per view: Publish while it's a draft.
@@ -168,6 +197,14 @@ function Editor({ event }: { event: EventDetail }) {
               disabled={locked}
             />
           </section>
+          <ChangeNoticeDialog
+            preview={pendingChange?.preview ?? null}
+            onCancel={() => setPendingChange(null)}
+            onConfirm={() => {
+              if (pendingChange) save.mutate(pendingChange.input)
+              setPendingChange(null)
+            }}
+          />
           <TiersSection event={event} disabled={locked} />
           <PromoSection event={event} disabled={locked} />
         </div>

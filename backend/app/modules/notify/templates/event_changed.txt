@@ -1,0 +1,17 @@
+Event details changed: {{ event.title }}
+
+The organiser changed some details of this event. Here's what's different:
+{% for item in changes %}
+
+{{ item.label }}
+  Was: {{ item.old }}
+  Now: {{ item.new }}
+{% endfor %}
+
+The event now:
+{{ event.when }}
+{{ event.venue_name }}{% if event.venue_address %}, {{ event.venue_address }}{% endif %}{% if event.city %}, {{ event.city }}{% endif %}
+
+Your tickets are still valid for the new details. You don't need to do anything.
+
+View your tickets: {{ tickets_url }}

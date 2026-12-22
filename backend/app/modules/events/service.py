@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.core.errors import ConflictError, FieldError, ForbiddenError, NotFoundError, RuleError
 from app.core.storage import Storage
 from app.modules.events import hooks, images
@@ -31,7 +32,7 @@ from app.modules.events.schemas import (
     TierOrder,
     TierUpdate,
 )
-from app.modules.events.timeutil import now_utc, to_local, to_utc
+from app.modules.events.timeutil import event_when, now_utc, to_local, to_utc
 
 
 @dataclass(frozen=True)
@@ -135,8 +136,104 @@ def _total_quantity(event: Event, *, excluding: TicketTier | None = None) -> int
     return sum(t.quantity for t in event.tiers if t is not excluding)
 
 
+# --- What a change tells ticket holders (Milestone 11) -----------------------------------
+
+# The fields buyers are emailed about, in the email's order. Title, description, category,
+# capacity and cover changes don't change where or when anyone needs to be.
+CHANGE_LABELS = {
+    "starts": "Starts",
+    "ends": "Ends",
+    "venue_name": "Venue",
+    "venue_address": "Address",
+    "city": "City",
+}
+NOT_GIVEN = "Not given"
+
+
+@dataclass(frozen=True)
+class FieldChange:
+    field: str
+    label: str
+    old: str
+    new: str
+
+
+def _where_and_when(event: Event) -> dict[str, str]:
+    """What a buyer sees of these fields. Times are compared as shown in the event's own zone,
+    so a time zone renamed to an identical one isn't a change."""
+    return {
+        "starts": event_when(event.starts_at, event.timezone),
+        "ends": event_when(event.ends_at, event.timezone),
+        "venue_name": event.venue_name.strip(),
+        "venue_address": event.venue_address.strip(),
+        "city": event.city.strip(),
+    }
+
+
+def _changes(before: dict[str, str], event: Event) -> list[FieldChange]:
+    after = _where_and_when(event)
+    return [
+        FieldChange(field, label, before[field] or NOT_GIVEN, after[field] or NOT_GIVEN)
+        for field, label in CHANGE_LABELS.items()
+        if before[field] != after[field]
+    ]
+
+
+def _change_payload(event: Event, changes: list[FieldChange]) -> dict[str, object]:
+    return {
+        "event": {
+            "title": event.title,
+            "when": event_when(event.starts_at, event.timezone),
+            "ends": event_when(event.ends_at, event.timezone),
+            "venue_name": event.venue_name,
+            "venue_address": event.venue_address,
+            "city": event.city,
+        },
+        "changes": [
+            {"field": c.field, "label": c.label, "old": c.old, "new": c.new} for c in changes
+        ],
+        "tickets_url": f"{get_settings().frontend_url.rstrip('/')}/tickets",
+    }
+
+
 async def update_event(db: AsyncSession, event: Event, body: EventUpdate) -> Event:
+    """Save an edit. If a published event's date, time or place changed, every ticket holder
+    is emailed, queued in this same transaction (send_soon after the commit)."""
+    await apply_update(db, event, body)
+    return await _reload(db, event)
+
+
+async def preview_update(
+    db: AsyncSession, event: Event, body: EventUpdate
+) -> tuple[list[FieldChange], int]:
+    """What saving `body` would change for ticket holders, and how many would be emailed.
+    Nothing is saved: the same checks run, then everything is rolled back."""
+    try:
+        changes = _apply(event, body)
+        recipients = await hooks.count_ticket_holders(db, event.id)
+    finally:
+        await db.rollback()
+    return changes, recipients
+
+
+async def apply_update(db: AsyncSession, event: Event, body: EventUpdate) -> list[FieldChange]:
+    """Apply an edit in the caller's transaction (no commit) and queue the change emails."""
+    changes = _apply(event, body)
+    if changes:
+        await hooks.run_change_hooks(
+            db,
+            hooks.EventChange(
+                change_id=uuid.uuid7(), event_id=event.id, payload=_change_payload(event, changes)
+            ),
+        )
+    return changes
+
+
+def _apply(event: Event, body: EventUpdate) -> list[FieldChange]:
+    """Validate and apply an edit to the loaded event. Returns what ticket holders would be
+    told about (only for published events)."""
     _ensure_editable(event)
+    before = _where_and_when(event) if event.status == EventStatus.PUBLISHED else None
     sent = body.model_fields_set
     old_tz = event.timezone
     new_tz = body.timezone if body.timezone is not None else old_tz
@@ -190,7 +287,7 @@ async def update_event(db: AsyncSession, event: Event, body: EventUpdate) -> Eve
     # The slug follows the title only while it's a draft; publishing fixes it (D-026).
     if event.status == EventStatus.DRAFT and body.title is not None:
         event.slug = make_slug(body.title)
-    return await _reload(db, event)
+    return _changes(before, event) if before is not None else []
 
 
 async def delete_event(db: AsyncSession, storage: Storage, event: Event) -> None:

@@ -706,3 +706,23 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - a portable Makefile and scripts;
   - macOS steps in the README.
 - Refines D-017.
+
+**D-074: Finish local development before deploying** · 2026-12-22 · Accepted (planning chat)
+- Decision: finish local development before deploying. Milestone 11 closes the remaining gaps:
+  - event emails;
+  - account settings;
+  - ticket extras and navigation;
+  - robustness.
+- Deployment (10b) is postponed until Milestone 11 is done.
+- The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Free is the leading option, not final.
+
+**D-075: Milestone 11 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
+- **Event changed email:**
+  - "Holds a valid ticket" means a ticket with status `valid`. Checked-in (`used`) and void tickets don't count.
+  - A change is judged by what a buyer would see: the start and end as shown in the event's own time zone, and the venue name, address and city with spaces trimmed. Renaming a time zone to an identical one (same times, same abbreviation) sends nothing. Start and end are listed separately; an empty value shows as "Not given".
+  - The change id is a fresh UUIDv7 for each save, and isn't stored anywhere. The email's ref_id is `uuid5(change id, user id)`.
+  - The organiser's confirm step uses `POST /api/organiser/events/{id}/change-preview`. It runs the same checks as saving, then rolls everything back. The UI asks only when something would change and at least one person holds a ticket. If the preview fails, the save goes ahead, and the save's own error is shown next to the right field.
+  - The tickets module registers two hooks in `events/hooks.py`: one queues the emails, the other counts the holders for the preview.
+- **Reminder email:**
+  - "Paid orders made less than 24 hours before the start" is read from the tickets' `issued_at` (set when the order is paid), so tickets doesn't read booking's tables. A buyer is reminded when at least one valid ticket was issued 24 hours or more before the start, and the ticket count includes all of their valid tickets.
+  - The cron runs at second 20 of minutes :00, :10, :20 and so on, and also when the worker starts. The ref_id is `uuid5` of a fixed namespace with "event id:user id:start time in ISO".

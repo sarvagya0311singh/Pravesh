@@ -11,6 +11,7 @@ from app.modules.booking.jobs import release_expired_holds, resync_gate
 from app.modules.identity.jobs import cleanup_expired_sessions
 from app.modules.notify.jobs import deliver_notification, send_pending_notifications
 from app.modules.payments.jobs import reconcile_payments, refund_payment
+from app.modules.tickets.jobs import send_event_reminders
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ class WorkerSettings:
         refund_payment,
         deliver_notification,
         send_pending_notifications,
+        send_event_reminders,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily at 03:00 UTC (08:30 IST), a quiet hour.
@@ -52,5 +54,14 @@ class WorkerSettings:
         # Emails (D-050): every 30 seconds, send anything pending and due (a lost job, or a
         # retry after backoff). New emails are also sent at once by deliver_notification.
         cron(send_pending_notifications, second={10, 40}, run_at_startup=True, unique=True),
+        # Reminders (Milestone 11): every 10 minutes, for events starting within 24 hours.
+        # Each is sent once (unique ref_id), so overlapping runs are harmless.
+        cron(
+            send_event_reminders,
+            minute=set(range(0, 60, 10)),
+            second={20},
+            run_at_startup=True,
+            unique=True,
+        ),
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

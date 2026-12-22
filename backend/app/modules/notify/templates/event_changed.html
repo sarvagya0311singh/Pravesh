@@ -1,0 +1,27 @@
+{% extends "_layout.html" %}
+{% block preheader %}{{ changes|map(attribute="label")|join(", ") }} changed for {{ event.title }}.{% endblock %}
+{% block content %}
+<p style="margin:0 0 8px 0;font-size:14px;color:#C9BFAE;font-weight:600;">Event details changed</p>
+<h1 style="margin:0 0 16px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.15;font-weight:700;color:#F3EEE4;">{{ event.title }}</h1>
+<p style="margin:0 0 16px 0;">The organiser changed some details of this event. Here's what's different:</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #2C2924;margin:0 0 24px 0;">
+{% for item in changes %}
+  <tr>
+    <td style="padding:12px 0;border-bottom:1px solid #2C2924;">
+      <div style="font-size:13px;color:#A39C8E;font-weight:600;">{{ item.label }}</div>
+      <div style="font-size:14px;color:#A39C8E;padding-top:4px;">Was: <span style="text-decoration:line-through;">{{ item.old }}</span></div>
+      <div style="font-size:16px;color:#F3EEE4;font-weight:600;padding-top:2px;">Now: {{ item.new }}</div>
+    </td>
+  </tr>
+{% endfor %}
+</table>
+
+<p style="margin:0 0 4px 0;font-size:13px;color:#A39C8E;font-weight:600;">The event now</p>
+<p style="margin:0;color:#C9BFAE;">{{ event.when }}</p>
+<p style="margin:0 0 16px 0;color:#C9BFAE;">{{ event.venue_name }}{% if event.venue_address %}, {{ event.venue_address }}{% endif %}{% if event.city %}, {{ event.city }}{% endif %}</p>
+<p style="margin:0;color:#C9BFAE;font-size:14px;">Your tickets are still valid for the new details. You don't need to do anything.</p>
+
+{% with href=tickets_url, label="View your tickets" %}{% include "_button.html" %}{% endwith %}
+{% endblock %}
+{% block footer %}You have tickets for this event on Pravesh.{% endblock %}

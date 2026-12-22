@@ -1,0 +1,8 @@
+See you soon: {{ event.title }}
+
+{{ event.when }}
+{{ event.venue_name }}{% if event.venue_address %}, {{ event.venue_address }}{% endif %}{% if event.city %}, {{ event.city }}{% endif %}
+
+You have {{ ticket_count }} ticket{{ "s" if ticket_count != 1 }} for this event. Open them on your phone at the door and turn the screen brightness up so the scanner reads the QR code quickly.
+
+View your tickets: {{ tickets_url }}

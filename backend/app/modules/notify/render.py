@@ -98,6 +98,20 @@ def _subject(kind: NotificationKind, data: dict[str, Any]) -> str:
             return "Reset your Pravesh password"
         case NotificationKind.STAFF_INVITE:
             return f"Help check in guests at {data['event_title']}"
+        case NotificationKind.EVENT_CHANGED:
+            return f"Change to {data['event']['title']}: new {_changed_words(data)}"
+        case NotificationKind.EVENT_REMINDER:
+            return f"Reminder: {data['event']['title']} is coming up"
+
+
+def _changed_words(data: dict[str, Any]) -> str:
+    """ "date and time", "venue", or "date, time and venue" for the subject line."""
+    fields = {c["field"] for c in data["changes"]}
+    when = bool(fields & {"starts", "ends"})
+    where = bool(fields & {"venue_name", "venue_address", "city"})
+    if when and where:
+        return "date, time and venue"
+    return "date and time" if when else "venue" if where else "details"
 
 
 def build(

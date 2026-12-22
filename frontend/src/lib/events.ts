@@ -117,6 +117,29 @@ export const createEvent = (body: EventInput) =>
   apiFetch<EventDetail>(BASE, { method: 'POST', body })
 export const updateEvent = (id: string, body: Partial<EventInput>) =>
   apiFetch<EventDetail>(`${BASE}/${id}`, { method: 'PATCH', body })
+/** A change buyers are told about (Milestone 11): old and new as the email shows them. */
+export interface FieldChange {
+  field: string
+  label: string
+  old: string
+  new: string
+}
+
+/** What saving would tell ticket holders; `changes` empty means no email. */
+export interface ChangePreview {
+  changes: FieldChange[]
+  recipients: number
+}
+
+/** The confirm step's line, with the count the server gave. */
+export function holdersLine(count: number): string {
+  return count === 1
+    ? '1 ticket holder will be emailed about this change.'
+    : `${count.toLocaleString('en-IN')} ticket holders will be emailed about this change.`
+}
+
+export const previewEventChange = (id: string, body: Partial<EventInput>) =>
+  apiFetch<ChangePreview>(`${BASE}/${id}/change-preview`, { method: 'POST', body })
 export const deleteEvent = (id: string) => apiFetch<void>(`${BASE}/${id}`, { method: 'DELETE' })
 export const publishEvent = (id: string) =>
   apiFetch<EventDetail>(`${BASE}/${id}/publish`, { method: 'POST' })

@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import Select, case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -170,6 +170,43 @@ async def _void(db: AsyncSession, where: object, reason: str) -> int:
 
 
 inventory.on_event_cancelled(void_event_tickets)
+
+
+# --- "Event changed" emails (Milestone 11) -------------------------------------------------
+
+
+def _holders(event_id: uuid.UUID) -> Select[uuid.UUID]:
+    """Everyone holding at least one valid ticket for the event (void tickets don't count)."""
+    return (
+        select(Ticket.user_id)
+        .where(Ticket.event_id == event_id, Ticket.status == TicketStatus.VALID)
+        .distinct()
+    )
+
+
+@inventory.counts_ticket_holders
+async def count_ticket_holders(db: AsyncSession, event_id: uuid.UUID) -> int:
+    return int(
+        await db.scalar(select(func.count()).select_from(_holders(event_id).subquery())) or 0
+    )
+
+
+@inventory.on_event_changed
+async def email_ticket_holders(db: AsyncSession, change: inventory.EventChange) -> int:
+    """One "event changed" email per holder, in the saving transaction. The ref_id comes from
+    the change id and the user, so retrying the same change never emails twice, while a
+    second change is a new email."""
+    queued = 0
+    for user_id in await db.scalars(_holders(change.event_id)):
+        note = await notify.queue(
+            db,
+            notify.NotificationKind.EVENT_CHANGED,
+            user_id=user_id,
+            ref_id=uuid.uuid5(change.change_id, str(user_id)),
+            payload=change.payload,
+        )
+        queued += note is not None
+    return queued
 
 
 # --- The buyer's tickets ------------------------------------------------------------------

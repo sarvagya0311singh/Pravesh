@@ -30,6 +30,10 @@ class NotificationKind(StrEnum):
     VERIFY_EMAIL = "verify_email"  # ref_id = auth token id
     PASSWORD_RESET = "password_reset"  # ref_id = auth token id
     STAFF_INVITE = "staff_invite"  # ref_id = staff invite id; sent to to_email (Milestone 8)
+    # Milestone 11. ref_id = uuid5(change id, user id): one per buyer per change.
+    EVENT_CHANGED = "event_changed"
+    # ref_id = uuid5(event id, user id, start time): once, and again after a reschedule.
+    EVENT_REMINDER = "event_reminder"
 
 
 # Their payload holds a one-time link: it is wiped once the email is sent (or gives up).

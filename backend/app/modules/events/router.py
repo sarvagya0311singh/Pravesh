@@ -9,13 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.storage import Storage, get_storage
+from app.modules import notify
 from app.modules.events import hooks, images, service
 from app.modules.events.models import Event, PromoCode, TicketTier
 from app.modules.events.schemas import (
+    ChangePreview,
     EventCreate,
     EventOut,
     EventSummary,
     EventUpdate,
+    FieldChangeOut,
     PromoCreate,
     PromoOut,
     PromoUpdate,
@@ -146,7 +149,22 @@ async def update_event(
     event_id: uuid.UUID, body: EventUpdate, user: Organiser, db: Db, storage: Store
 ) -> EventOut:
     event = await service.get_event(db, event_id, _actor(user), write=True)
-    return event_out(await service.update_event(db, event, body), storage)
+    out = event_out(await service.update_event(db, event, body), storage)
+    # After the commit: send the "event changed" emails the save queued (Milestone 11).
+    await notify.send_soon(db)
+    return out
+
+
+@router.post("/{event_id}/change-preview")
+async def preview_change(
+    event_id: uuid.UUID, body: EventUpdate, user: Organiser, db: Db
+) -> ChangePreview:
+    """Before saving: would this edit email ticket holders, and how many? Nothing is saved."""
+    event = await service.get_event(db, event_id, _actor(user), write=True)
+    changes, recipients = await service.preview_update(db, event, body)
+    return ChangePreview(
+        changes=[FieldChangeOut(**vars(c)) for c in changes], recipients=recipients
+    )
 
 
 @router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)

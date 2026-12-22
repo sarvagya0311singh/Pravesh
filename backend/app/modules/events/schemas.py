@@ -327,3 +327,21 @@ class PublicEvent(BaseModel):
     cover_url: str | None
     price_from_paise: int | None
     tiers: list[PublicTier]
+
+
+# --- Change preview (Milestone 11) -------------------------------------------------------
+
+
+class FieldChangeOut(BaseModel):
+    field: str
+    label: str
+    old: str
+    new: str
+
+
+class ChangePreview(BaseModel):
+    """What saving an edit would tell ticket holders: the changes they'd be emailed about
+    (empty: no email) and how many people hold a valid ticket."""
+
+    changes: list[FieldChangeOut]
+    recipients: int

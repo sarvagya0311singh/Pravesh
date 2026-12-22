@@ -128,7 +128,7 @@ Tables (D-026, D-027; money in paise, times in UTC):
 - `ticket_tiers`: event_id (FK, cascade, indexed), name, description, price_paise (CHECK ≥ 100), quantity (CHECK ≥ 1), sale_starts_at / sale_ends_at (CHECK order), sort_order, **reserved_count** and **sold_count** (D-035; CHECK 0 ≤ sold ≤ reserved ≤ quantity), timestamps.
 - `promo_codes`: event_id (FK, cascade), code (CHECK `^[A-Z0-9-]{3,20}$`), kind + value (CHECK percent 1–100 or flat ≥ 100 paise), max_uses, valid_from / valid_until, is_active, **used_count** (D-037; CHECK 0 ≤ used ≤ max_uses), timestamps; unique (event_id, code).
 
-Organiser API, all under `/api/organiser/events` and returning the full event after every change: list (`?all=true` for admins), create draft, get, `PATCH`, delete draft, `/publish`, `/cancel`, `/cover` (`POST` multipart, `DELETE`), `/tiers` (`POST`, `PATCH /{id}`, `DELETE /{id}`, `PUT /order`), `/promo-codes` (`POST`, `PATCH /{id}`, `POST /{id}/deactivate`).
+Organiser API, all under `/api/organiser/events` and returning the full event after every change: list (`?all=true` for admins), create draft, get, `PATCH`, `POST /change-preview` (Milestone 11), delete draft, `/publish`, `/cancel`, `/cover` (`POST` multipart, `DELETE`), `/tiers` (`POST`, `PATCH /{id}`, `DELETE /{id}`, `PUT /order`), `/promo-codes` (`POST`, `PATCH /{id}`, `POST /{id}/deactivate`).
 
 - **Ownership (D-028):** `service.get_event` returns 404 for anyone else's event (organisers can't probe IDs); admins read everything and get 403 on writes to others' events. Writes lock the event row (`SELECT … FOR UPDATE`), so two tier edits at once can't push the total past capacity.
 - **Times (D-026):** requests carry `*_local` wall-clock times in the event's time zone; `timeutil.to_utc` stores UTC. Responses return the UTC instant, the local time and the zone.
@@ -309,7 +309,20 @@ Table (D-050, D-052, D-057): `notifications` has kind, user_id (FK, cascade; nul
 - **Senders:**
   - `ResendSender` posts to `https://api.resend.com/emails` with a Bearer key, a User-Agent, `Idempotency-Key: notification-<id>` and inline QR attachments (`content_id`).
   - `OutboxFileSender` writes `outbox/<time>-<kind>-<id>.html` (images inlined as data URLs) and a `.txt` copy. It is used when `RESEND_API_KEY` is empty.
-- **Templates:** Jinja2 with autoescape on for HTML and StrictUndefined, plus a plain-text twin, for the ticket confirmation, refund notice, verify email and password reset. QR PNGs are made with segno; amounts use ₹ with Indian grouping.
+- **Templates:** Jinja2 with autoescape on for HTML and StrictUndefined, plus a plain-text twin, for the ticket confirmation, refund notice, verify email, password reset, staff invite, event changed and event reminder. QR PNGs are made with segno; amounts use ₹ with Indian grouping.
+
+### Event emails (Milestone 11, D-075)
+
+- **Event changed:**
+  - `events.service.update_event` compares what buyers see (the start and end in the event's own time zone, and the venue name, address and city) before and after a save of a **published** event.
+  - If anything changed, `hooks.run_change_hooks` passes an `EventChange` (a new change id plus the email payload) to the tickets module, inside the saving transaction.
+  - Tickets queues one `event_changed` email per user holding a valid ticket, with ref_id `uuid5(change id, user id)`.
+  - The router calls `notify.send_soon` after the commit.
+  - `POST /api/organiser/events/{id}/change-preview` runs the same edit, counts the holders (through the hook `counts_ticket_holders`) and rolls back. The editor shows "N ticket holders will be emailed about this change." before saving.
+- **Reminder:**
+  - `tickets/reminders.queue_reminders` runs every 10 minutes from the ARQ cron `send_event_reminders`.
+  - It covers published events starting in the next 24 hours (`inventory.published_starting_between`), with one `event_reminder` per user with valid tickets. Users whose valid tickets were all issued within 24 hours of the start are skipped.
+  - The ref_id is made from the event, the user and the start time, so a reminder is sent once and again only after a reschedule.
 
 ### Check-in (Milestone 8, D-055, D-057)
 
