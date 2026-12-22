@@ -380,3 +380,38 @@ async def test_a_reminder_run_that_rolls_back_queues_nothing() -> None:
         await db.rollback()
 
     assert await emails(REMINDER) == []
+
+
+# --- D-076: nothing for an event that had already ended ------------------------------------
+
+
+async def test_an_event_that_already_ended_sends_and_previews_nothing(
+    make_client: ClientFactory,
+) -> None:
+    organiser = await make_client("organiser")
+    event, (tier,) = await make_event(tiers=[{"quantity": 10}])
+    (buyer,) = await make_users(1)
+    await buy(event, tier, buyer)
+    # Whole minutes, like every event saved through the API.
+    ended = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(hours=1)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(Event)
+            .where(Event.id == event.id)
+            .values(
+                organiser_id=await user_id_of(organiser),
+                starts_at=ended - timedelta(hours=2),
+                ends_at=ended,
+            )
+        )
+        await db.commit()
+
+    url = f"/api/organiser/events/{event.id}"
+    preview = await organiser.post(f"{url}/change-preview", json={"venue_name": "NCPA"})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["changes"] == []
+
+    saved = await organiser.patch(url, json={"venue_name": "NCPA"})
+    assert saved.status_code == 200
+    assert saved.json()["venue_name"] == "NCPA"  # the edit itself still saves
+    assert await emails(CHANGED) == []

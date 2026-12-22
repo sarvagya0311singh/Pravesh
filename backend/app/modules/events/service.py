@@ -233,7 +233,10 @@ def _apply(event: Event, body: EventUpdate) -> list[FieldChange]:
     """Validate and apply an edit to the loaded event. Returns what ticket holders would be
     told about (only for published events)."""
     _ensure_editable(event)
-    before = _where_and_when(event) if event.status == EventStatus.PUBLISHED else None
+    # Only a published event that hasn't ended yet tells its ticket holders (D-076): after
+    # the end there is nobody left to warn, though the edit itself still saves.
+    notify_holders = event.status == EventStatus.PUBLISHED and event.ends_at > now_utc()
+    before = _where_and_when(event) if notify_holders else None
     sent = body.model_fields_set
     old_tz = event.timezone
     new_tz = body.timezone if body.timezone is not None else old_tz

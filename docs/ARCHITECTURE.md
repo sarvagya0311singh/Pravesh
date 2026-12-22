@@ -324,11 +324,11 @@ Table (D-050, D-052, D-057): `notifications` has kind, user_id (FK, cascade; nul
 ### Event emails (Milestone 11, D-075)
 
 - **Event changed:**
-  - `events.service.update_event` compares what buyers see (the start and end in the event's own time zone, and the venue name, address and city) before and after a save of a **published** event.
+  - `events.service.update_event` compares what buyers see (the start and end in the event's own time zone, and the venue name, address and city) before and after a save of a **published** event that hadn't ended yet (D-076).
   - If anything changed, `hooks.run_change_hooks` passes an `EventChange` (a new change id plus the email payload) to the tickets module, inside the saving transaction.
   - Tickets queues one `event_changed` email per user holding a valid ticket, with ref_id `uuid5(change id, user id)`.
   - The router calls `notify.send_soon` after the commit.
-  - `POST /api/organiser/events/{id}/change-preview` runs the same edit, counts the holders (through the hook `counts_ticket_holders`) and rolls back. The editor shows "N ticket holders will be emailed about this change." before saving.
+  - `POST /api/organiser/events/{id}/change-preview` runs the same edit, counts the holders (through the hook `counts_ticket_holders`) and rolls back. The editor shows "N ticket holders will be emailed about this change." before saving. If the preview fails for any reason but a 422, nothing is saved and the editor says so (D-076).
 - **Reminder:**
   - `tickets/reminders.queue_reminders` runs every 10 minutes from the ARQ cron `send_event_reminders`.
   - It covers published events starting in the next 24 hours (`inventory.published_starting_between`), with one `event_reminder` per user with valid tickets. Users whose valid tickets were all issued within 24 hours of the start are skipped.

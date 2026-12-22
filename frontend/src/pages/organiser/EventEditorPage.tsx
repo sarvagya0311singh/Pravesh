@@ -14,6 +14,7 @@ import { TiersSection } from '@/components/organiser/TiersSection'
 import { buttonVariants } from '@/components/ui/button'
 import { useEvent, useEventMutation } from '@/hooks/useEvents'
 import { formatEventDateTime } from '@/lib/datetime'
+import { ApiError } from '@/lib/api'
 import { errorMessage } from '@/lib/errors'
 import {
   cancelEvent,
@@ -75,8 +76,11 @@ function Editor({ event }: { event: EventDetail }) {
           save.mutate(input)
         }
       },
-      // The save itself reports any problem next to the right field.
-      onError: () => save.mutate(input),
+      // A validation problem: the save reports it next to the right field (D-076). Any other
+      // failure (network, server) saves nothing; the organiser can try again.
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 422) save.mutate(input)
+      },
     })
   }
   const publish = useEventMutation(event.id, () => publishEvent(event.id))
@@ -90,6 +94,8 @@ function Editor({ event }: { event: EventDetail }) {
   })
   const locked = event.status === 'cancelled'
   const actionError = errorMessage(publish.error ?? cancel.error ?? remove.error)
+  const previewFailed =
+    preview.isError && !(preview.error instanceof ApiError && preview.error.status === 422)
   const checklist = publishChecklist(event)
 
   return (
@@ -185,6 +191,11 @@ function Editor({ event }: { event: EventDetail }) {
         <div className="flex flex-col gap-6">
           <section className="rounded-lg border border-border bg-card p-5">
             <h2 className="mb-4 text-[17px] font-semibold">Details</h2>
+            {previewFailed && (
+              <div className="mb-4">
+                <FormAlert message="We couldn’t check who would be emailed about this change, so nothing was saved. Check your connection and try again." />
+              </div>
+            )}
             <EventDetailsForm
               key={event.updated_at}
               event={event}

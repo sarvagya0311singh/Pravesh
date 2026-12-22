@@ -716,7 +716,7 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - Deployment (10b) is postponed until Milestone 11 is done.
 - The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Free is the leading option, not final.
 
-**D-075: Milestone 11 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
+**D-075: Milestone 11 builder choices** · 2026-12-22 · Accepted (builder; approved by the planning chat in D-076, with two fixes)
 - **Event changed email:**
   - "Holds a valid ticket" means a ticket with status `valid`. Checked-in (`used`) and void tickets don't count.
   - A change is judged by what a buyer would see: the start and end as shown in the event's own time zone, and the venue name, address and city with spaces trimmed. Renaming a time zone to an identical one (same times, same abbreviation) sends nothing. Start and end are listed separately; an empty value shows as "Not given".
@@ -747,3 +747,13 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - The service worker already precaches every file in the build, so the lazy chunks are in the precache and the installed scanner still opens offline. This was checked in a real browser: `/scan` loaded with the network off.
   - Main JS bundle: 637.49 kB before (190.74 kB gzip), 511.49 kB after (158.78 kB gzip).
 - **Found, not changed:** `buttonVariants(...)` used directly on a link doesn't merge Tailwind classes, so the base `text-sm` beats the size's `text-base`, and link-buttons app-wide render smaller than real buttons. New link-buttons in this milestone use `Button asChild`, which merges correctly. Fixing it everywhere (wrapping `buttonVariants` in `cn`) would change many screens at once, so it is left for the planning chat to decide.
+
+**D-076: Review of D-075** · 2026-12-23 · Accepted (planning chat)
+- D-075 is approved, with two fixes (Milestone 12, Part 1):
+  - no "event changed" email or preview for an event that had already ended before the edit;
+  - the editor doesn't save when the change preview fails for a network or server reason.
+- The app-wide link-button fix (`buttonVariants` merging Tailwind classes) is approved too.
+
+**D-077: The public site is a labelled demo** · 2026-12-23 · Accepted (planning chat)
+- The public site runs as a clearly labelled demo (`DEMO_MODE`), with sample events that stay upcoming.
+- Razorpay stays in test mode.
