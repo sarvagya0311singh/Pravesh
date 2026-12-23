@@ -1,6 +1,7 @@
 import { ChartColumn, ChevronLeft, ExternalLink, ScanLine } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { ChangeNoticeDialog } from '@/components/organiser/ChangeNoticeDialog'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
@@ -253,21 +254,25 @@ function Editor({ event }: { event: EventDetail }) {
 
 export function EventEditorPage() {
   const { eventId = '' } = useParams()
-  const { data: event, isPending, error } = useEvent(eventId)
+  const { data: event, isPending, error, refetch } = useEvent(eventId)
   return (
     <OrganiserLayout>
-      {isPending ? (
+      {event ? (
+        <Editor event={event} />
+      ) : isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading the event…
         </p>
-      ) : event ? (
-        <Editor event={event} />
       ) : (
         <>
           <BackLink />
-          <div className="mt-4">
-            <FormAlert message={errorMessage(error)} />
-          </div>
+          <LoadError
+            quiet
+            className="mt-4"
+            title="We couldn't load this event"
+            error={error}
+            onRetry={() => refetch()}
+          />
         </>
       )}
     </OrganiserLayout>

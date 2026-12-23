@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router'
 import { FilterChip } from '@/components/buyer/Chip'
 import { EventCard } from '@/components/buyer/EventCard'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
+import { LoadError } from '@/components/feedback/LoadError'
 import { Button } from '@/components/ui/button'
 import { useCatalogue, useCatalogueFilters } from '@/hooks/useCatalogue'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -162,15 +163,11 @@ export function DiscoverPage() {
           {catalogue.isPending ? (
             <Placeholders />
           ) : catalogue.isError && events.length === 0 ? (
-            <div role="alert" className="rounded-lg border border-border bg-card p-6">
-              <p className="font-semibold">We couldn't load events</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Check your connection, then try again.
-              </p>
-              <Button className="mt-4" onClick={() => void catalogue.refetch()}>
-                Try again
-              </Button>
-            </div>
+            <LoadError
+              title="We couldn't load events"
+              error={catalogue.error}
+              onRetry={() => catalogue.refetch()}
+            />
           ) : events.length === 0 ? (
             <div className="rounded-lg border border-border bg-card p-6">
               {filtered ? (

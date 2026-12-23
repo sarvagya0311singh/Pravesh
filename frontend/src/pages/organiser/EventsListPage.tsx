@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { FormAlert } from '@/components/auth/FormAlert'
+import { LoadError } from '@/components/feedback/LoadError'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
 import { StatusChip } from '@/components/organiser/StatusChip'
 import { buttonVariants } from '@/components/ui/button'
 import { useEventList } from '@/hooks/useEvents'
 import { formatEventDateTime } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 import { getOverview } from '@/lib/dashboard'
 import { CATEGORY_LABEL } from '@/lib/events'
 import { formatRupees } from '@/lib/money'
@@ -15,7 +14,8 @@ import { formatRupees } from '@/lib/money'
 const num = (n: number) => n.toLocaleString('en-IN')
 
 export function EventsListPage() {
-  const { data: events, isPending, error } = useEventList()
+  const list = useEventList()
+  const { data: events, isPending } = list
   // Sold / capacity and net revenue come from the overview endpoint (server-side sums, D-059).
   const overview = useQuery({
     queryKey: ['organiser', 'overview'],
@@ -60,9 +60,26 @@ export function EventsListPage() {
         </section>
       )}
 
+      {/* The sales numbers are a section of their own: the list still works without them. */}
+      {events && events.length > 0 && overview.isError && !overview.data && (
+        <LoadError
+          quiet
+          className="mt-6"
+          title="We couldn't load your sales numbers"
+          error={overview.error}
+          onRetry={() => overview.refetch()}
+        />
+      )}
+
       <div className="mt-6">
-        <FormAlert message={errorMessage(error)} />
-        {isPending ? (
+        {!events && list.isError ? (
+          <LoadError
+            quiet
+            title="We couldn't load your events"
+            error={list.error}
+            onRetry={() => list.refetch()}
+          />
+        ) : isPending ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading your events…
           </p>

@@ -2,12 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, ScanLine } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { FormAlert } from '@/components/auth/FormAlert'
+import { LoadError } from '@/components/feedback/LoadError'
 import { Wordmark } from '@/components/layout/Wordmark'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { fetchScanEvents, type ScanEvent, type ScanRole } from '@/lib/checkin'
 import { formatEventDateTime, formatWhen } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 
 const ROLE_LABEL: Record<ScanRole, string> = {
   organiser: 'Your event',
@@ -52,7 +51,7 @@ function EventRow({ event }: { event: ScanEvent }) {
 /** /scan: the events I may scan (D-056), soonest first. The installed scanner opens here. */
 export function ScanEventsPage() {
   useDocumentTitle('Scanner')
-  const { data, error, isPending } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ['checkin', 'events'],
     queryFn: ({ signal }) => fetchScanEvents(signal),
   })
@@ -70,12 +69,18 @@ export function ScanEventsPage() {
       <h1 className="mt-4 text-[28px] leading-tight font-semibold">Scan tickets</h1>
       <p className="mt-1 text-text-secondary">Pick the event you’re checking guests in for.</p>
       <div className="mt-6">
-        {isPending ? (
-          <p role="status" className="text-muted-foreground">
-            Loading your events…
-          </p>
-        ) : error ? (
-          <FormAlert message={errorMessage(error)} />
+        {data === undefined ? (
+          error ? (
+            <LoadError
+              title="We couldn't load your events"
+              error={error}
+              onRetry={() => refetch()}
+            />
+          ) : (
+            <p role="status" className="text-muted-foreground">
+              Loading your events…
+            </p>
+          )
         ) : data.length === 0 ? (
           <div className="flex flex-col items-center rounded-lg border border-border bg-card px-6 py-10 text-center">
             <ScanLine aria-hidden className="size-8 text-muted-foreground" />

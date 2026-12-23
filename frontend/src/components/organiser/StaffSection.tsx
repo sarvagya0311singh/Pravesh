@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { InputField } from '@/components/form/Field'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
@@ -20,7 +21,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export function StaffSection({ event, disabled }: { event: EventDetail; disabled?: boolean }) {
   const queryClient = useQueryClient()
   const key = ['organiser', 'events', event.id, 'staff']
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => fetchStaff(event.id, signal),
   })
@@ -98,11 +99,19 @@ export function StaffSection({ event, disabled }: { event: EventDetail; disabled
           </p>
         )}
         <FormAlert
-          message={
-            serverField ? null : errorMessage(invite.error ?? remove.error ?? cancel.error ?? error)
-          }
+          message={serverField ? null : errorMessage(invite.error ?? remove.error ?? cancel.error)}
         />
       </div>
+
+      {!data && error && (
+        <LoadError
+          quiet
+          className="mt-5"
+          title="We couldn't load the door team"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
 
       {data && data.staff.length > 0 && (
         <>

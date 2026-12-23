@@ -467,6 +467,16 @@ Results take over the whole screen and are unmistakable from arm's length:
   - No illustrations and no red: it isn't the user's error. Technical detail appears only in development.
 - **Page loading** (lazily loaded organiser, admin and scanner pages): nothing for the first 300ms, then a centred "Loading…" in 14px Muted Text. No spinner, skeleton or shimmer.
 
+### Load errors (Milestone 13, D-082, D-083)
+One pattern for "this page or section couldn't load": `LoadError` (`components/feedback/LoadError.tsx`). Form and button errors don't use it; they stay next to their form or button (FormAlert, field messages).
+- **Buyer version** (Discover, event page, checkout, My tickets, ticket, orders list, scanner): a Card (1px hairline, 12px radius, 24px padding). A 16px semibold title (an h1 at 20px when it is the whole page), one 14px Muted Text line that says what happened, then a gold "Try again" button with a rotate icon. A way back (ghost link) sits beside it when there is one.
+- **Quiet version** (organiser pages, dashboard, admin): 10px radius, 16px padding, a 14px semibold title, a 13px Muted Text line, and a neutral outline "Try again" (44px, 40px from 1024px). No gold: on these pages it isn't the one primary action.
+- **Copy:** "We couldn't load …" as the title. The line is "Check your connection, then try again." when the API couldn't be reached, else the server's own message. No codes, no red: it isn't the person's error.
+- **Busy:** while retrying, the button reads "Trying again…" with a spinning loader (steady under reduced motion). It stays focusable (`aria-disabled`, not `disabled`), so keyboard focus isn't lost, and further presses are ignored.
+- **When there's no point retrying** (403, 404 and other answers that would repeat), there's no "Try again": the message and a way back only. Pages that already have their own not-found or not-allowed screen keep it.
+- **Announced:** the title and line are in a `role="alert"` region. After a successful retry the box disappears, and focus moves to the first heading of what replaced it.
+- **Data first:** only for a load with nothing to show. If a background refresh fails while data is on screen, the data stays and no error appears.
+
 ## Content rules
 
 - **Prices:** rupees with Indian digit grouping: ₹499, ₹1,999, ₹1,00,000. Format with `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })`. Show paise only when non-zero. "Free" instead of ₹0.

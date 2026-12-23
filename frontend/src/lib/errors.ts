@@ -13,3 +13,11 @@ export function errorMessage(err: unknown): string | null {
 export function fieldErrors(err: unknown): Record<string, string> {
   return err instanceof ApiError ? err.fields : {}
 }
+
+/** Whether asking again could help: not for an answer such as 403 or 404, which would only
+ * repeat itself (LoadError, D-083). */
+export function canRetry(error: unknown): boolean {
+  if (error instanceof ApiUnreachableError) return true
+  if (error instanceof ApiError) return error.status >= 500 || [408, 429].includes(error.status)
+  return true
+}

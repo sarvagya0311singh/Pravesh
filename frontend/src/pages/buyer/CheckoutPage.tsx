@@ -18,6 +18,7 @@ import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
 import { DemoEmailNote, DemoPaymentHint } from '@/components/demo/DemoNotices'
 import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
+import { LoadError } from '@/components/feedback/LoadError'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { usePublicEvent } from '@/hooks/useCatalogue'
 import { useCountdown } from '@/hooks/useCountdown'
@@ -152,7 +153,8 @@ function SelectionView() {
     },
   })
 
-  if (!slug || query.isError) {
+  const missingEvent = query.error instanceof ApiError && query.error.status === 404
+  if (!slug || (!event && missingEvent)) {
     return (
       <Shell>
         <h1 className="text-[28px] leading-[1.2] font-semibold">Nothing to check out</h1>
@@ -165,7 +167,25 @@ function SelectionView() {
       </Shell>
     )
   }
-  if (query.isPending || !event) return <Loading label="Loading your selection…" />
+  // Data already on screen wins: a failed background refresh never replaces it.
+  if (!event && query.isError) {
+    return (
+      <Shell>
+        <LoadError
+          titleAs="h1"
+          title="We couldn't load your selection"
+          error={query.error}
+          onRetry={() => query.refetch()}
+          back={
+            <Link to="/" className={buttonVariants({ variant: 'ghost' })}>
+              See what's on
+            </Link>
+          }
+        />
+      </Shell>
+    )
+  }
+  if (!event) return <Loading label="Loading your selection…" />
 
   const back = `/e/${event.slug}?${new URLSearchParams(
     items.map((i) => ['t', `${i.tier_id}:${i.quantity}`]),
@@ -494,32 +514,37 @@ function OrderView({ id }: { id: string }) {
     void refetch()
   }
 
-  if (query.isPending) return <Loading label="Loading your order…" />
-  if (query.isError || !order) {
+  // Data already on screen wins: while payment is being confirmed the order is asked for
+  // every 2 seconds, and one failed answer must not replace the page (polling carries on).
+  if (!order && query.isPending) return <Loading label="Loading your order…" />
+  if (!order) {
     const missing = query.error instanceof ApiError && query.error.status === 404
-    return (
-      <Shell>
-        <h1 className="text-[28px] leading-[1.2] font-semibold">
-          {missing ? 'Order not found' : "We couldn't load your order"}
-        </h1>
-        <p className="mt-2 text-text-secondary">
-          {missing
-            ? 'This order doesn’t exist or belongs to another account.'
-            : 'Check your connection, then try again.'}
-        </p>
-        <div className="mt-6 flex flex-wrap gap-2">
-          {!missing && (
-            <Button size="lg" onClick={() => void query.refetch()}>
-              Try again
-            </Button>
-          )}
-          <Link
-            to="/"
-            className={buttonVariants({ size: 'lg', variant: missing ? 'default' : 'ghost' })}
-          >
+    if (missing) {
+      return (
+        <Shell>
+          <h1 className="text-[28px] leading-[1.2] font-semibold">Order not found</h1>
+          <p className="mt-2 text-text-secondary">
+            This order doesn’t exist or belongs to another account.
+          </p>
+          <Link to="/" className={buttonVariants({ size: 'lg', className: 'mt-6' })}>
             See what's on
           </Link>
-        </div>
+        </Shell>
+      )
+    }
+    return (
+      <Shell>
+        <LoadError
+          titleAs="h1"
+          title="We couldn't load your order"
+          error={query.error}
+          onRetry={() => query.refetch()}
+          back={
+            <Link to="/" className={buttonVariants({ variant: 'ghost' })}>
+              See what's on
+            </Link>
+          }
+        />
       </Shell>
     )
   }

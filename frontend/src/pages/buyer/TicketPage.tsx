@@ -3,6 +3,7 @@ import { Ban, CalendarPlus, ChevronLeft, Sun } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { EmailTicketsButton } from '@/components/tickets/EmailTicketsButton'
 import { Perforation } from '@/components/tickets/Perforation'
 import { QrCode } from '@/components/tickets/QrCode'
@@ -10,7 +11,6 @@ import { TicketStatusLabel } from '@/components/tickets/TicketStatusLabel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
 import { formatEventDateTime } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 import { calendarUrl, fetchTicket, voidReasonLabel, type Ticket } from '@/lib/tickets'
 
 function TopBar() {
@@ -138,23 +138,26 @@ export function TicketPage() {
     <div className="min-h-dvh pb-10">
       <TopBar />
       <main className="mx-auto max-w-[480px] px-5 pt-1">
-        {query.isPending ? (
+        {query.data ? (
+          <TicketView ticket={query.data} />
+        ) : query.isPending ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading your ticket…
           </p>
-        ) : query.isError ? (
+        ) : notFound ? (
           <section className="rounded-lg border border-border bg-card p-6">
-            <h1 className="font-semibold">
-              {notFound ? 'We couldn’t find this ticket' : 'We couldn’t load this ticket'}
-            </h1>
+            <h1 className="font-semibold">We couldn’t find this ticket</h1>
             <p role="alert" className="mt-1 text-sm text-muted-foreground">
-              {notFound
-                ? 'It may belong to another account. Your own tickets are under My tickets.'
-                : errorMessage(query.error)}
+              It may belong to another account. Your own tickets are under My tickets.
             </p>
           </section>
         ) : (
-          <TicketView ticket={query.data} />
+          <LoadError
+            titleAs="h1"
+            title="We couldn’t load this ticket"
+            error={query.error}
+            onRetry={() => query.refetch()}
+          />
         )}
       </main>
     </div>

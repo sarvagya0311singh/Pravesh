@@ -11,6 +11,7 @@ import {
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { ManualCodeForm } from '@/components/scanner/ManualCodeForm'
 import { ScanResultScreen, type Shown } from '@/components/scanner/ScanResultScreen'
 import { buttonVariants } from '@/components/ui/button'
@@ -344,6 +345,7 @@ export function ScannerPage() {
     data: event,
     error,
     isPending,
+    refetch,
   } = useQuery({
     queryKey: ['checkin', eventId],
     queryFn: ({ signal }) => fetchScanEvent(eventId, signal),
@@ -357,22 +359,29 @@ export function ScannerPage() {
         <p role="status" className="text-muted-foreground">
           Opening the scanner…
         </p>
-      ) : (
+      ) : error instanceof ApiError && error.status === 404 ? (
         <>
-          <h1 className="text-xl font-semibold">
-            {error instanceof ApiError && error.status === 404
-              ? 'You can’t scan this event'
-              : 'We couldn’t open the scanner'}
-          </h1>
+          <h1 className="text-xl font-semibold">You can’t scan this event</h1>
           <p className="mt-2 max-w-[36ch] text-text-secondary">
-            {error instanceof ApiError && error.status === 404
-              ? 'Only its organiser and the check-in staff they invited can scan its tickets.'
-              : errorMessage(error)}
+            Only its organiser and the check-in staff they invited can scan its tickets.
           </p>
           <Link to="/scan" className={cn(buttonVariants({ variant: 'secondary' }), 'mt-6 h-11')}>
             Your events to scan
           </Link>
         </>
+      ) : (
+        <LoadError
+          className="w-full max-w-[400px] text-left"
+          titleAs="h1"
+          title="We couldn’t open the scanner"
+          error={error}
+          onRetry={() => refetch()}
+          back={
+            <Link to="/scan" className={buttonVariants({ variant: 'ghost' })}>
+              Your events to scan
+            </Link>
+          }
+        />
       )}
     </div>
   )

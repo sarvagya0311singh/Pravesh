@@ -3,13 +3,13 @@ import { ChevronRight } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { DateStub } from '@/components/buyer/DateStub'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
 import { Perforation } from '@/components/tickets/Perforation'
 import { TicketStatusLabel } from '@/components/tickets/TicketStatusLabel'
 import { buttonVariants } from '@/components/ui/button'
 import { formatWhen } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 import { fetchMyTickets, type EventTickets } from '@/lib/tickets'
 import { cn } from '@/lib/utils'
 
@@ -89,14 +89,19 @@ export function MyTicketsPage() {
       <SiteHeader />
       <main className="mx-auto max-w-[640px] px-5 pt-6 pb-16">
         <h1 className="text-xl leading-[1.3] font-semibold">My tickets</h1>
-        {query.isPending ? (
-          <p role="status" className="mt-4 text-sm text-muted-foreground">
-            Loading your tickets…
-          </p>
-        ) : query.isError ? (
-          <p role="alert" className="mt-4 text-sm text-danger">
-            {errorMessage(query.error)}
-          </p>
+        {query.data === undefined ? (
+          query.isError ? (
+            <LoadError
+              className="mt-4"
+              title="We couldn't load your tickets"
+              error={query.error}
+              onRetry={() => query.refetch()}
+            />
+          ) : (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">
+              Loading your tickets…
+            </p>
+          )
         ) : query.data.length === 0 ? (
           <section className="mt-4 rounded-lg border border-border bg-card p-6">
             <p className="font-semibold">No tickets yet</p>

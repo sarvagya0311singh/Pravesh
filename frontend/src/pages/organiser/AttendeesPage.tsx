@@ -3,7 +3,7 @@ import { Download } from 'lucide-react'
 import { useDeferredValue, useId, useState } from 'react'
 import { useParams } from 'react-router'
 
-import { FormAlert } from '@/components/auth/FormAlert'
+import { LoadError } from '@/components/feedback/LoadError'
 import { EventTabs } from '@/components/dashboard/EventTabs'
 import { RefundDialog } from '@/components/dashboard/RefundDialog'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
@@ -19,7 +19,6 @@ import {
   type TicketStatus,
 } from '@/lib/dashboard'
 import { formatDay, formatTime } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 
 export const PER_PAGE = 50
@@ -89,7 +88,16 @@ export function AttendeesPage() {
 
   return (
     <OrganiserLayout>
-      {event ? <EventTabs event={event} /> : <FormAlert message={errorMessage(dashboard.error)} />}
+      {event ? (
+        <EventTabs event={event} />
+      ) : dashboard.isError ? (
+        <LoadError
+          quiet
+          title="We couldn't load this event"
+          error={dashboard.error}
+          onRetry={() => dashboard.refetch()}
+        />
+      ) : null}
 
       <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
         <form
@@ -179,8 +187,18 @@ export function AttendeesPage() {
       </div>
 
       <div className="mt-4">
-        <FormAlert message={errorMessage(list.error)} />
-        <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+        {!list.data && list.isError && (
+          <LoadError
+            quiet
+            title="We couldn't load the attendees"
+            error={list.error}
+            onRetry={() => list.refetch()}
+          />
+        )}
+        <div
+          hidden={!list.data && list.isError}
+          className="relative overflow-x-auto rounded-lg border border-border bg-card"
+        >
           <table className="w-full min-w-[960px] text-[13px]">
             <caption className="sr-only">Attendees, one row per ticket</caption>
             <thead>

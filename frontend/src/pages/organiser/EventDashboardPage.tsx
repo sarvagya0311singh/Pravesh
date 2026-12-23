@@ -3,6 +3,7 @@ import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { EventTabs } from '@/components/dashboard/EventTabs'
 import { OrderStatusLabel } from '@/components/dashboard/OrderStatusLabel'
@@ -370,7 +371,7 @@ function DashboardBody({ data }: { data: Dashboard }) {
 
 export function EventDashboardPage() {
   const { eventId = '' } = useParams()
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['organiser', 'dashboard', eventId],
     queryFn: ({ signal }) => getDashboard(eventId, signal),
     refetchInterval: DASHBOARD_REFRESH_MS,
@@ -395,7 +396,12 @@ export function EventDashboardPage() {
           Loading the dashboard…
         </p>
       ) : (
-        <FormAlert message={errorMessage(error)} />
+        <LoadError
+          quiet
+          title="We couldn't load the dashboard"
+          error={error}
+          onRetry={() => refetch()}
+        />
       )}
     </OrganiserLayout>
   )

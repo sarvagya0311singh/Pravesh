@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDeferredValue, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { FormAlert } from '@/components/auth/FormAlert'
+import { LoadError } from '@/components/feedback/LoadError'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
 import { StatusChip } from '@/components/organiser/StatusChip'
@@ -92,7 +92,7 @@ function Users() {
   const searchId = useId()
   const [q, setQ] = useState('')
   const search = useDeferredValue(q.trim())
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ['admin', 'users', search],
     queryFn: ({ signal }) => searchUsers(search, signal),
   })
@@ -109,7 +109,15 @@ function Users() {
         onChange={(e) => setQ(e.target.value)}
         className="bg-raised mt-1.5 h-11 w-full max-w-sm rounded-md border border-border px-3 text-sm outline-none focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-gold/30 lg:h-10"
       />
-      <FormAlert message={errorMessage(error)} />
+      {!data && error && (
+        <LoadError
+          quiet
+          className="mt-3"
+          title="We couldn't load the users"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {/* Scrolls sideways on a phone instead of pushing the page wider. */}
       <div className="relative mt-3 overflow-x-auto">
         <table className="w-full text-[13px]">
@@ -144,11 +152,22 @@ function Users() {
 }
 
 function Attention() {
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ['admin', 'attention'],
     queryFn: ({ signal }) => getAttention(signal),
   })
-  if (error) return <FormAlert message={errorMessage(error)} />
+  if (!data && error) {
+    return (
+      <Section title="Needs attention">
+        <LoadError
+          quiet
+          title="We couldn't check what needs attention"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      </Section>
+    )
+  }
   if (!data) return null
   const empty =
     data.payment_reviews.length + data.failed_refunds.length + data.failed_emails.length === 0
@@ -227,13 +246,20 @@ function Attention() {
 }
 
 function Events() {
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ['admin', 'events'],
     queryFn: ({ signal }) => listAllEvents(signal),
   })
   return (
     <Section title="All events">
-      <FormAlert message={errorMessage(error)} />
+      {!data && error && (
+        <LoadError
+          quiet
+          title="We couldn't load the events"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[640px] text-[13px]">
           <thead>

@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
+import { LoadError } from '@/components/feedback/LoadError'
 import { listMyOrders, STATUS_LABEL, type Order, type OrderStatus } from '@/lib/checkout'
 import { formatWhen } from '@/lib/datetime'
-import { errorMessage } from '@/lib/errors'
 import { formatRupees } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
@@ -35,14 +35,19 @@ export function OrdersList() {
       <h2 id="orders-heading" className="text-xl leading-[1.3] font-semibold">
         Your orders
       </h2>
-      {query.isPending ? (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          Loading your orders…
-        </p>
-      ) : query.isError ? (
-        <p role="alert" className="mt-2 text-sm text-danger">
-          {errorMessage(query.error)}
-        </p>
+      {query.data === undefined ? (
+        query.isError ? (
+          <LoadError
+            className="mt-3 border-0 bg-transparent p-0"
+            title="We couldn't load your orders"
+            error={query.error}
+            onRetry={() => query.refetch()}
+          />
+        ) : (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            Loading your orders…
+          </p>
+        )
       ) : query.data.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
           No orders yet.{' '}

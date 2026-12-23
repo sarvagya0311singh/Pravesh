@@ -4,12 +4,13 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { BookCta } from '@/components/buyer/BookCta'
 import { DateStub } from '@/components/buyer/DateStub'
+import { LoadError } from '@/components/feedback/LoadError'
 import { DemoBanner } from '@/components/demo/DemoNotices'
 import { EventHero } from '@/components/buyer/EventHero'
 import { Notice } from '@/components/buyer/Notice'
 import { SiteHeader } from '@/components/buyer/SiteHeader'
 import { TicketStub } from '@/components/buyer/TicketStub'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
 import { usePublicEvent } from '@/hooks/useCatalogue'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -282,25 +283,24 @@ export function EventPage() {
   const query = usePublicEvent(slug)
   useDocumentTitle(query.data?.title ?? (query.isError ? 'Event not found' : null))
 
+  // Data already on screen wins: a failed background refresh never replaces it.
+  if (query.data) return <EventView key={query.data.slug} event={query.data} />
   if (query.isPending) return <LoadingState />
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.status === 404) return <NotFoundPage />
-    return (
-      <main className="flex min-h-dvh items-center justify-center px-5">
-        <div className="w-full max-w-[400px] rounded-lg border border-border bg-card p-6">
-          <h1 className="text-xl leading-[1.3] font-semibold">We couldn't load this event</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Check your connection, then try again.
-          </p>
-          <Button className="mt-6 w-full" onClick={() => void query.refetch()}>
-            Try again
-          </Button>
-          <Link to="/" className={buttonVariants({ variant: 'ghost', className: 'mt-2 w-full' })}>
+  if (query.error instanceof ApiError && query.error.status === 404) return <NotFoundPage />
+  return (
+    <main className="flex min-h-dvh items-center justify-center px-5">
+      <LoadError
+        className="w-full max-w-[400px]"
+        titleAs="h1"
+        title="We couldn't load this event"
+        error={query.error}
+        onRetry={() => query.refetch()}
+        back={
+          <Link to="/" className={buttonVariants({ variant: 'ghost' })}>
             See what's on
           </Link>
-        </div>
-      </main>
-    )
-  }
-  return <EventView key={query.data.slug} event={query.data} />
+        }
+      />
+    </main>
+  )
 }

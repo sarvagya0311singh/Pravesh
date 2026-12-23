@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -238,4 +239,44 @@ test('tiers show sold out and only-N-left from inventory, with the hold note', a
   expect(screen.queryByText(/Only 400 left/)).not.toBeInTheDocument()
   // Under both CTAs (mobile bar and desktop panel).
   expect(screen.getAllByText('We hold your seats for 10 minutes while you pay')).toHaveLength(2)
+})
+
+test('a failed load offers Try again, and focus moves to the event once it loads', async () => {
+  const user = userEvent.setup()
+  let calls = 0
+  mockApi({
+    'GET /api/auth/me': LOGGED_OUT,
+    'GET /api/auth/providers': { status: 200, body: { google: false } },
+    'GET /api/site': { status: 200, body: { demo_mode: false } },
+    [`GET ${URL_}`]: () =>
+      ++calls === 1
+        ? { status: 500, body: { detail: 'Something went wrong on our side.' } }
+        : { status: 200, body: EVENT },
+  })
+  renderRoute(`/e/${EVENT.slug}`)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't load this event")
+  const retry = screen.getByRole('button', { name: 'Try again' })
+  await user.click(retry)
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Stand-up Sunday' })
+  await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body))
+  expect(heading.closest('main')?.contains(document.activeElement)).toBe(true)
+})
+
+test('a failed background refresh keeps the event on screen', async () => {
+  let calls = 0
+  mockApi({
+    'GET /api/auth/me': LOGGED_OUT,
+    'GET /api/auth/providers': { status: 200, body: { google: false } },
+    'GET /api/site': { status: 200, body: { demo_mode: false } },
+    [`GET ${URL_}`]: () =>
+      ++calls === 1 ? { status: 200, body: EVENT } : { status: 500, body: { detail: 'Down.' } },
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  renderRoute(`/e/${EVENT.slug}`, client)
+  await screen.findByRole('heading', { level: 1, name: 'Stand-up Sunday' })
+  await client.refetchQueries({ queryKey: ['public-event', EVENT.slug] })
+  expect(calls).toBe(2)
+  expect(screen.getByRole('heading', { level: 1, name: 'Stand-up Sunday' })).toBeInTheDocument()
+  expect(screen.queryByText("We couldn't load this event")).not.toBeInTheDocument()
 })
