@@ -287,7 +287,7 @@ The organiser dashboard uses a 14px body and 13px tables; see [Area guidance](#a
 - **Spacing scale** (4px base): 4, 8, 12, 16, 20, 24, 32, 40, 48, 64. Use the scale; no in-between values.
 - **Rhythm:** 8px inside a component group, 12–16px between related items (ticket stubs are 12px apart), 24–32px between sections, 48–64px for page-level breaks on desktop.
 - **Buyer pages** are designed at **390px** first. The page gutter is 20px. The content column grows to a centred max-width of 640px at ≥768px, and to a 1120px container at ≥1024px, where the hero spans the container and the checkout becomes a sticky side panel instead of a bottom bar.
-- **Organiser dashboard** is desktop-first: a 240px sidebar plus a fluid content area (max 1280px), 24px gutters, and dense tables. It stays usable down to 768px.
+- **Organiser dashboard and admin** are designed for the desktop first: a 240px sidebar plus a fluid content area (max 1280px), 24px gutters, and dense tables from 768px up. Below 768px they must work well on a phone too (D-082): lists become stacked cards (see "Lists on phones"), and nothing scrolls sideways at 360px.
 - **Scanner** is full-bleed: no gutters, no chrome beyond a top bar.
 - **Breakpoints:** Tailwind defaults: sm 640, md 768, lg 1024, xl 1280.
 - **Touch targets:** at least 44×44px. Visually smaller controls (the 36px "Add" pill, 32px stepper buttons) get padding or `::before` hit areas to reach 44px.
@@ -400,7 +400,7 @@ Motion is quick, tactile and functional. Tokens: `--pv-ease-out: cubic-bezier(0.
 Mobile-first at 390px with the full cinema mood: the marquee hero, Playfair titles, ticket stubs and the checkout bar. One loud element per screen (the hero or poster); lists of events use calm cards with the poster image, event title (Playfair), date stub and a "From ₹499" price line, not identical feature tiles.
 
 ### Organiser dashboard
-Desktop-first, dense and quieter. Instrument Sans does almost all the work; Playfair appears only for the event's name in a page header. Gold is rarer: the one primary action per view and selected nav items. Prices in tables are Ivory and tabular, not Bulb Light. 14px body, 13px tables with 40px rows, Card panels with hairline dividers, no hero art and no bulbs. Status uses the signal colours as small text labels with a dot (Signal Green "On sale", Urgency Orange "Almost sold out", Signal Red "Cancelled").
+Designed for the desktop first, dense and quieter, and it must also work well on a phone (lists become cards below 768px; see "Lists on phones"). Instrument Sans does almost all the work; Playfair appears only for the event's name in a page header. Gold is rarer: the one primary action per view and selected nav items. Prices in tables are Ivory and tabular, not Bulb Light. 14px body, 13px tables with 40px rows, Card panels with hairline dividers, no hero art and no bulbs. Status uses the signal colours as small text labels with a dot (Signal Green "On sale", Urgency Orange "Almost sold out", Signal Red "Cancelled").
 
 **Event dashboard** (`/organiser/events/:id/dashboard`, Milestone 9):
 - **Header:** the event's name in Playfair, its status and date, and tabs (Dashboard, Attendees, Edit event) underlined in gold when selected; a ghost "Open scanner" button on the right.
@@ -437,6 +437,13 @@ Desktop-first, dense and quieter. Instrument Sans does almost all the work; Play
 **Events list** (`/organiser`): an upcoming-totals strip (events, sold / capacity, net) above the table. The table shows Sold and Net revenue, and a gold-text "Dashboard" link per event.
 
 **Admin** (`/admin`, admins only; an "Admin" link in the header): Needs attention and Users side by side, then All events. "Suspend" is a destructive outline button behind a confirm; your own row says "You".
+
+**Lists on phones** (Milestone 13, D-082, D-083): below 768px (Tailwind `md`), organiser events, recent orders, the dashboard's Tiers panel, attendees, the editor's tiers and promo codes, and every admin list are stacked cards (`RowCards`/`RowCard`, `components/organiser/RowCards.tsx`) instead of tables that scroll sideways. From 768px the tables are unchanged.
+- **One card per row**, separated by hairline dividers: inside a panel the cards sit directly in it; a list on the page background gets one Card frame (1px hairline, 12px radius, 16px side padding). No icon tiles, no ticket notches, no shadows.
+- **Order inside a card:** what identifies the row first (event title, buyer name or tier; 14px medium), an optional muted second line (category, email, description), then the status (the same dot-and-text labels as the table), then labelled values in a two-column grid (13px Muted label above a 13px value; long values such as an email, the sale window or a note take the full width), then the row's actions.
+- **Every action from the table row is on the card**, at a 44px target: the outline "Dashboard" link, "Refund" (full size, not the compact table version), the tier move, edit and delete icon buttons, Activate/Deactivate, Suspend/Reactivate.
+- **Only one layout is rendered** (`useWideLayout`), never both with one hidden, so screen readers meet each row once. Search, filters, pagination, reordering and dialogs are shared by both layouts and behave the same.
+- **Small summary tables stay tables** when they fit at 360px without scrolling: the dashboard's "Orders" by status and the check-in tiers.
 
 **Cancel event** confirmation: "You can't undo this." and the consequences, with **everyone who paid gets a full refund** in bold.
 

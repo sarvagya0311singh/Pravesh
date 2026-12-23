@@ -40,3 +40,14 @@ export function renderRoute(
   )
   return router
 }
+
+/** Pretend to be a phone (narrower than 768px): `matchMedia` says no to min-width queries.
+ * Undo with `vi.unstubAllGlobals()`. */
+export function stubPhone() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: !query.includes('min-width'),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}

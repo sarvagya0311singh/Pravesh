@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react'
 
 import { FormAlert } from '@/components/auth/FormAlert'
 import { InputField, SelectField } from '@/components/form/Field'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { Button } from '@/components/ui/button'
 import { useEventMutation } from '@/hooks/useEvents'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import { errorMessage, fieldErrors } from '@/lib/errors'
 import {
   createPromo,
@@ -108,6 +110,7 @@ function PromoForm({ event, onDone }: { event: EventDetail; onDone: () => void }
 }
 
 export function PromoSection({ event, disabled }: { event: EventDetail; disabled?: boolean }) {
+  const wide = useWideLayout()
   const [adding, setAdding] = useState(false)
   const toggle = useEventMutation(event.id, (vars: { id: string; active: boolean }) =>
     setPromoActive(event.id, vars.id, vars.active),
@@ -122,7 +125,41 @@ export function PromoSection({ event, disabled }: { event: EventDetail; disabled
       <div className="mt-3">
         <FormAlert message={errorMessage(toggle.error)} />
       </div>
-      {event.promo_codes.length > 0 && (
+      {event.promo_codes.length > 0 && !wide && (
+        <RowCards label="Promo codes" className="mt-3 border-t border-border">
+          {event.promo_codes.map((promo) => (
+            <RowCard
+              key={promo.id}
+              title={<span className="tracking-wide">{promo.code}</span>}
+              status={
+                <span className={promo.is_active ? 'text-success' : 'text-muted-foreground'}>
+                  {promo.is_active ? 'Active' : 'Inactive'}
+                </span>
+              }
+              fields={[
+                { label: 'Discount', value: describePromo(promo, formatRupees) },
+                {
+                  label: 'Limit',
+                  value: promo.max_uses
+                    ? `${promo.max_uses.toLocaleString('en-IN')} uses`
+                    : 'No limit',
+                },
+              ]}
+              actions={
+                <Button
+                  variant="outline"
+                  disabled={disabled || toggle.isPending}
+                  onClick={() => toggle.mutate({ id: promo.id, active: !promo.is_active })}
+                >
+                  {promo.is_active ? 'Deactivate' : 'Activate'}{' '}
+                  <span className="sr-only">{promo.code}</span>
+                </Button>
+              }
+            />
+          ))}
+        </RowCards>
+      )}
+      {event.promo_codes.length > 0 && wide && (
         // Scrolls sideways on a phone instead of pushing the page wider.
         <div className="relative mt-3 overflow-x-auto">
           <table className="w-full text-[13px]">

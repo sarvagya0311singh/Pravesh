@@ -4,8 +4,10 @@ import { useState, type FormEvent } from 'react'
 import { FormAlert } from '@/components/auth/FormAlert'
 import { InputField } from '@/components/form/Field'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { Button } from '@/components/ui/button'
 import { useEventMutation } from '@/hooks/useEvents'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import { formatEventDateTime, toInputValue } from '@/lib/datetime'
 import { errorMessage, fieldErrors } from '@/lib/errors'
 import {
@@ -195,6 +197,7 @@ function saleWindow(tier: Tier, timeZone: string): string {
 }
 
 export function TiersSection({ event, disabled }: { event: EventDetail; disabled?: boolean }) {
+  const wide = useWideLayout()
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const reorder = useEventMutation(event.id, (ids: string[]) => reorderTiers(event.id, ids))
   const remove = useEventMutation(event.id, (tierId: string) => deleteTier(event.id, tierId))
@@ -205,6 +208,52 @@ export function TiersSection({ event, disabled }: { event: EventDetail; disabled
     ;[ids[index], ids[index + by]] = [ids[index + by], ids[index]]
     reorder.mutate(ids)
   }
+
+  /** The row's actions, the same in the table and on a phone card (44px icon buttons). */
+  const actions = (tier: Tier, index: number) => (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Move ${tier.name} up`}
+        disabled={disabled || index === 0 || reorder.isPending}
+        onClick={() => move(index, -1)}
+      >
+        <ArrowUp />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Move ${tier.name} down`}
+        disabled={disabled || index === event.tiers.length - 1 || reorder.isPending}
+        onClick={() => move(index, 1)}
+      >
+        <ArrowDown />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Edit ${tier.name}`}
+        disabled={disabled}
+        onClick={() => setEditing(tier.id)}
+      >
+        <Pencil />
+      </Button>
+      <ConfirmButton
+        variant="ghost"
+        size="icon"
+        aria-label={`Delete ${tier.name}`}
+        disabled={disabled || remove.isPending}
+        title={`Delete “${tier.name}”?`}
+        description="This tier and its settings will be removed."
+        confirmLabel="Delete tier"
+        destructive
+        onConfirm={() => remove.mutate(tier.id)}
+      >
+        <Trash2 />
+      </ConfirmButton>
+    </>
+  )
 
   return (
     <section className="rounded-lg border border-border bg-card p-5">
@@ -218,7 +267,30 @@ export function TiersSection({ event, disabled }: { event: EventDetail; disabled
         <FormAlert message={errorMessage(reorder.error ?? remove.error)} />
       </div>
 
-      {event.tiers.length > 0 && (
+      {event.tiers.length > 0 && !wide && (
+        <RowCards label="Ticket tiers" className="mt-3 border-t border-border">
+          {event.tiers.map((tier, index) =>
+            editing === tier.id ? (
+              <li key={tier.id} className="py-3">
+                <TierForm event={event} tier={tier} onDone={() => setEditing(null)} />
+              </li>
+            ) : (
+              <RowCard
+                key={tier.id}
+                title={tier.name}
+                subtitle={tier.description || undefined}
+                fields={[
+                  { label: 'Price', value: formatRupees(tier.price_paise) },
+                  { label: 'Quantity', value: num(tier.quantity) },
+                  { label: 'On sale', value: saleWindow(tier, event.timezone), wide: true },
+                ]}
+                actions={<div className="-ml-3 flex flex-wrap">{actions(tier, index)}</div>}
+              />
+            ),
+          )}
+        </RowCards>
+      )}
+      {event.tiers.length > 0 && wide && (
         // Scrolls sideways on a phone instead of pushing the page wider.
         <div className="relative mt-3 overflow-x-auto">
           <table className="w-full text-[13px]">
@@ -262,48 +334,7 @@ export function TiersSection({ event, disabled }: { event: EventDetail; disabled
                     </td>
                     <td className="pr-3 text-right tabular-nums">{num(tier.quantity)}</td>
                     <td className="pr-3 text-text-secondary">{saleWindow(tier, event.timezone)}</td>
-                    <td className="text-right whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Move ${tier.name} up`}
-                        disabled={disabled || index === 0 || reorder.isPending}
-                        onClick={() => move(index, -1)}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Move ${tier.name} down`}
-                        disabled={disabled || index === event.tiers.length - 1 || reorder.isPending}
-                        onClick={() => move(index, 1)}
-                      >
-                        <ArrowDown />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Edit ${tier.name}`}
-                        disabled={disabled}
-                        onClick={() => setEditing(tier.id)}
-                      >
-                        <Pencil />
-                      </Button>
-                      <ConfirmButton
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${tier.name}`}
-                        disabled={disabled || remove.isPending}
-                        title={`Delete “${tier.name}”?`}
-                        description="This tier and its settings will be removed."
-                        confirmLabel="Delete tier"
-                        destructive
-                        onConfirm={() => remove.mutate(tier.id)}
-                      >
-                        <Trash2 />
-                      </ConfirmButton>
-                    </td>
+                    <td className="text-right whitespace-nowrap">{actions(tier, index)} </td>
                   </tr>
                 ),
               )}

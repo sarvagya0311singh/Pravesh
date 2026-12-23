@@ -7,8 +7,10 @@ import { LoadError } from '@/components/feedback/LoadError'
 import { EventTabs } from '@/components/dashboard/EventTabs'
 import { RefundDialog } from '@/components/dashboard/RefundDialog'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import {
   exportUrl,
   formatCount,
@@ -79,6 +81,7 @@ export function AttendeesPage() {
     placeholderData: keepPreviousData,
   })
   const event = dashboard.data?.event
+  const wide = useWideLayout()
   useDocumentTitle(event ? `Attendees · ${event.title}` : 'Attendees')
 
   const total = list.data?.total ?? 0
@@ -195,81 +198,125 @@ export function AttendeesPage() {
             onRetry={() => list.refetch()}
           />
         )}
-        <div
-          hidden={!list.data && list.isError}
-          className="relative overflow-x-auto rounded-lg border border-border bg-card"
-        >
-          <table className="w-full min-w-[960px] text-[13px]">
-            <caption className="sr-only">Attendees, one row per ticket</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-muted-foreground">
-                <th scope="col" className="h-10 px-4 font-medium">
-                  Ticket
-                </th>
-                <th scope="col" className="px-4 font-medium">
-                  Tier
-                </th>
-                <th scope="col" className="px-4 font-medium">
-                  Status
-                </th>
-                <th scope="col" className="px-4 font-medium">
-                  Buyer
-                </th>
-                <th scope="col" className="px-4 font-medium">
-                  Order
-                </th>
-                <th scope="col" className="px-4 font-medium">
-                  Paid
-                </th>
-                <th scope="col" className="w-24 px-4">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {list.data?.items.map((a) => (
-                <tr key={a.id}>
-                  <td className="h-10 px-4 font-medium tabular-nums">{a.code}</td>
-                  <td className="px-4">{a.tier_name}</td>
-                  <td className="px-4">
-                    {event && <StatusCell a={a} timeZone={event.timezone} />}
-                  </td>
-                  <td className="px-4 py-2">
-                    <div>{a.buyer_name}</div>
-                    <div className="text-muted-foreground">{a.buyer_email}</div>
-                  </td>
-                  <td className="px-4 tabular-nums">{a.order_ref}</td>
-                  <td className="px-4 whitespace-nowrap text-text-secondary">
-                    {a.paid_at && event
-                      ? `${formatDay(a.paid_at, event.timezone)}, ${formatTime(a.paid_at, event.timezone, false)}`
-                      : '—'}
-                  </td>
-                  <td className="px-4 py-1.5 text-right">
-                    {a.order_status === 'paid' && event && (
-                      <RefundDialog
-                        compact
-                        eventId={eventId}
-                        seatsReturn={event.refund_returns_seats}
-                        target={{
-                          orderId: a.order_id,
-                          orderRef: a.order_ref,
-                          buyerName: a.buyer_name,
-                          tickets: a.order_tickets,
-                          totalPaise: a.order_total_paise,
-                        }}
-                      />
-                    )}
-                  </td>
+        {!wide && list.data && total > 0 && (
+          <RowCards framed label="Attendees, one card per ticket">
+            {list.data.items.map((a) => (
+              <RowCard
+                key={a.id}
+                title={a.buyer_name}
+                subtitle={a.buyer_email}
+                status={event && <StatusCell a={a} timeZone={event.timezone} />}
+                fields={[
+                  { label: 'Ticket', value: a.code },
+                  { label: 'Tier', value: a.tier_name },
+                  { label: 'Order', value: a.order_ref },
+                  {
+                    label: 'Paid',
+                    value:
+                      a.paid_at && event
+                        ? `${formatDay(a.paid_at, event.timezone)}, ${formatTime(a.paid_at, event.timezone, false)}`
+                        : '—',
+                  },
+                ]}
+                actions={
+                  a.order_status === 'paid' &&
+                  event && (
+                    <RefundDialog
+                      eventId={eventId}
+                      seatsReturn={event.refund_returns_seats}
+                      target={{
+                        orderId: a.order_id,
+                        orderRef: a.order_ref,
+                        buyerName: a.buyer_name,
+                        tickets: a.order_tickets,
+                        totalPaise: a.order_total_paise,
+                      }}
+                    />
+                  )
+                }
+              />
+            ))}
+          </RowCards>
+        )}
+        {!wide && list.data && total === 0 && (
+          <p className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+            {q || tier || status ? 'No tickets match these filters.' : 'No tickets sold yet.'}
+          </p>
+        )}
+        {wide && (list.data || !list.isError) && (
+          <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+            <table className="w-full min-w-[960px] text-[13px]">
+              <caption className="sr-only">Attendees, one row per ticket</caption>
+              <thead>
+                <tr className="border-b border-border text-left text-muted-foreground">
+                  <th scope="col" className="h-10 px-4 font-medium">
+                    Ticket
+                  </th>
+                  <th scope="col" className="px-4 font-medium">
+                    Tier
+                  </th>
+                  <th scope="col" className="px-4 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-4 font-medium">
+                    Buyer
+                  </th>
+                  <th scope="col" className="px-4 font-medium">
+                    Order
+                  </th>
+                  <th scope="col" className="px-4 font-medium">
+                    Paid
+                  </th>
+                  <th scope="col" className="w-24 px-4">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {list.data && total === 0 && (
-            <p className="p-6 text-sm text-muted-foreground">
-              {q || tier || status ? 'No tickets match these filters.' : 'No tickets sold yet.'}
-            </p>
-          )}
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {list.data?.items.map((a) => (
+                  <tr key={a.id}>
+                    <td className="h-10 px-4 font-medium tabular-nums">{a.code}</td>
+                    <td className="px-4">{a.tier_name}</td>
+                    <td className="px-4">
+                      {event && <StatusCell a={a} timeZone={event.timezone} />}
+                    </td>
+                    <td className="px-4 py-2">
+                      <div>{a.buyer_name}</div>
+                      <div className="text-muted-foreground">{a.buyer_email}</div>
+                    </td>
+                    <td className="px-4 tabular-nums">{a.order_ref}</td>
+                    <td className="px-4 whitespace-nowrap text-text-secondary">
+                      {a.paid_at && event
+                        ? `${formatDay(a.paid_at, event.timezone)}, ${formatTime(a.paid_at, event.timezone, false)}`
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-1.5 text-right">
+                      {a.order_status === 'paid' && event && (
+                        <RefundDialog
+                          compact
+                          eventId={eventId}
+                          seatsReturn={event.refund_returns_seats}
+                          target={{
+                            orderId: a.order_id,
+                            orderRef: a.order_ref,
+                            buyerName: a.buyer_name,
+                            tickets: a.order_tickets,
+                            totalPaise: a.order_total_paise,
+                          }}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {list.data && total === 0 && (
+              <p className="p-6 text-sm text-muted-foreground">
+                {q || tier || status ? 'No tickets match these filters.' : 'No tickets sold yet.'}
+              </p>
+            )}
+          </div>
+        )}
         <div className="mt-3 flex items-center justify-between text-[13px] text-muted-foreground">
           <span aria-live="polite">
             {total > 0

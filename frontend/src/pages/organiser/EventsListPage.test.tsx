@@ -1,10 +1,10 @@
 import { screen, within } from '@testing-library/react'
 
-import { mockApi, renderRoute } from '@/test/renderRoute'
+import { mockApi, renderRoute, stubPhone } from '@/test/renderRoute'
 
 afterEach(() => vi.unstubAllGlobals())
 
-test('lists events with local date, status, tiers and tickets', async () => {
+function mockList() {
   mockApi({
     'GET /api/auth/me': {
       status: 200,
@@ -58,6 +58,10 @@ test('lists events with local date, status, tiers and tickets', async () => {
       },
     },
   })
+}
+
+test('lists events with local date, status, tiers and tickets', async () => {
+  mockList()
   renderRoute('/organiser')
 
   const row = (await screen.findByRole('link', { name: 'Stand-up Night' })).closest('tr')!
@@ -77,4 +81,22 @@ test('lists events with local date, status, tiers and tickets', async () => {
     'href',
     '/organiser/events/new',
   )
+})
+
+test('on a phone, each event is a card: title, status, labelled values, Dashboard', async () => {
+  stubPhone()
+  mockList()
+  renderRoute('/organiser')
+
+  const list = await screen.findByRole('list', { name: 'Your events' })
+  const card = within(list).getByRole('listitem')
+  expect(card).toHaveTextContent(/^Stand-up NightComedyPublished/)
+  expect(card).toHaveTextContent('DateMon, 20 Dec 2027 · 8:00 PM IST')
+  expect(card).toHaveTextContent('Sold1,240 / 12,500')
+  expect(card).toHaveTextContent('Net revenue₹18,55,762')
+  expect(within(card).getByRole('link', { name: 'Dashboard for Stand-up Night' })).toHaveAttribute(
+    'href',
+    '/organiser/events/ev1/dashboard',
+  )
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })

@@ -241,3 +241,51 @@ test('on a 390px phone the demo notice shows on buyer pages, not on the ticket o
   await expect(scanner.getByRole('button', { name: 'Type code' })).toBeVisible()
   await expect(notice(scanner)).toHaveCount(0) // the scanner
 })
+
+test('at 360px the organiser and admin lists are cards, nothing scrolls sideways, and axe passes', async () => {
+  const page = await organiserPage.context().newPage()
+  await page.setViewportSize({ width: 360, height: 800 })
+  const noSidewaysScroll = async (screen: string) => {
+    const extra = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(extra, `${screen} scrolls sideways by ${extra}px`).toBeLessThanOrEqual(0)
+  }
+  const check = async (screen: string, list: string) => {
+    await expect(page.getByRole('list', { name: list }).first()).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await noSidewaysScroll(screen)
+    await expectAccessible(page, `${screen} at 360px`)
+  }
+
+  await page.goto('/organiser')
+  await expect(page.getByRole('link', { name: EVENT_TITLE, exact: true })).toBeVisible()
+  await check('organiser list', 'Your events')
+  await expect(page.getByRole('link', { name: `Dashboard for ${EVENT_TITLE}` })).toBeVisible()
+
+  await page.goto(`/organiser/events/${eventId}/dashboard`)
+  await expect(page.getByRole('region', { name: 'Recent orders' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Recent orders' })).toContainText(buyer.name)
+  await expect(page.getByRole('list', { name: 'Tiers' })).toBeVisible()
+  // The small summaries stay tables: they fit at 360px.
+  await expect(page.getByRole('table', { name: 'Orders by status' })).toBeVisible()
+  await noSidewaysScroll('dashboard')
+  await expectAccessible(page, 'dashboard at 360px')
+
+  await page.goto(`/organiser/events/${eventId}/attendees`)
+  await expect(page.getByRole('list', { name: 'Attendees, one card per ticket' })).toContainText(
+    buyer.name,
+  )
+  await check('attendees', 'Attendees, one card per ticket')
+
+  await page.goto(`/organiser/events/${eventId}`)
+  await expect(page.getByRole('list', { name: 'Ticket tiers' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Move General up' })).toBeVisible()
+  await check('editor', 'Ticket tiers')
+
+  await page.goto('/admin')
+  await expect(page.getByRole('list', { name: 'Users' })).toContainText(buyer.email)
+  await expect(page.getByRole('list', { name: 'All events' })).toContainText(EVENT_TITLE)
+  await check('admin', 'Users')
+  await page.close()
+})

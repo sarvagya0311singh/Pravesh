@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { mockApi, renderRoute } from '@/test/renderRoute'
+import { mockApi, renderRoute, stubPhone } from '@/test/renderRoute'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -104,6 +104,39 @@ test('attendees list rows, searches on the server and links the CSV exports', as
         const u = new URL(String(url), 'http://x')
         return u.searchParams.get('q') === 'asha' && u.searchParams.get('status') === 'used'
       }),
+    ).toBe(true),
+  )
+})
+
+test('on a phone, attendees are cards with the same actions, search and no table', async () => {
+  stubPhone()
+  const api = mockApi({
+    'GET /api/auth/me': ME,
+    'GET /api/organiser/events/ev1/dashboard': { status: 200, body: DASH },
+    'GET /api/organiser/events/ev1/attendees': {
+      status: 200,
+      body: { items: [ROW], total: 1, page: 1, per_page: 50 },
+    },
+  })
+  renderRoute('/organiser/events/ev1/attendees')
+
+  const list = await screen.findByRole('list', { name: 'Attendees, one card per ticket' })
+  const card = within(list).getByRole('listitem')
+  expect(card).toHaveTextContent(/^Asha Rao/) // who first, then status, then values
+  expect(card).toHaveTextContent('asha@example.com')
+  expect(card).toHaveTextContent('Checked in')
+  expect(card).toHaveTextContent('TicketXJWJ-GC8C')
+  expect(card).toHaveTextContent('TierFront row')
+  expect(within(card).getByRole('button', { name: 'Refund order 3F9A1C2B' })).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getAllByText('XJWJ-GC8C')).toHaveLength(1) // one copy only
+
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'asha')
+  await waitFor(() =>
+    expect(
+      api.mock.calls.some(
+        ([url]) => new URL(String(url), 'http://x').searchParams.get('q') === 'asha',
+      ),
     ).toBe(true),
   )
 })

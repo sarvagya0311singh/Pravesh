@@ -5,9 +5,11 @@ import { Link } from 'react-router'
 import { LoadError } from '@/components/feedback/LoadError'
 import { ConfirmButton } from '@/components/organiser/ConfirmButton'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { StatusChip } from '@/components/organiser/StatusChip'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import {
   EMAIL_KIND_LABEL,
@@ -34,12 +36,59 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function UserRow({ u, me }: { u: AdminUser; me: string | undefined }) {
+function UserRow({ u, me, card }: { u: AdminUser; me: string | undefined; card?: boolean }) {
   const queryClient = useQueryClient()
   const change = useMutation({
     mutationFn: (suspend: boolean) => setSuspended(u.id, suspend),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] }),
   })
+  if (card) {
+    return (
+      <RowCard
+        title={u.name}
+        subtitle={u.email}
+        status={
+          <span
+            className={`inline-flex items-center gap-1.5 font-medium ${u.is_active ? 'text-success' : 'text-danger'}`}
+          >
+            <span aria-hidden className="size-1.5 rounded-full bg-current" />
+            {u.is_active ? 'Active' : 'Suspended'}
+          </span>
+        }
+        fields={[{ label: 'Role', value: <span className="capitalize">{u.role}</span> }]}
+        actions={
+          <>
+            {u.id === me ? (
+              <span className="text-[13px] text-muted-foreground">You</span>
+            ) : u.is_active ? (
+              <ConfirmButton
+                variant="destructive"
+                destructive
+                title={`Suspend ${u.name}?`}
+                description="They're logged out everywhere at once and can't log in until you reactivate the account."
+                confirmLabel="Suspend"
+                disabled={change.isPending}
+                onConfirm={() => change.mutate(true)}
+              >
+                Suspend <span className="sr-only">{u.email}</span>
+              </ConfirmButton>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={change.isPending}
+                onClick={() => change.mutate(false)}
+              >
+                Reactivate <span className="sr-only">{u.email}</span>
+              </Button>
+            )}
+            {change.error && (
+              <p className="w-full text-[13px] text-danger">{errorMessage(change.error)}</p>
+            )}
+          </>
+        }
+      />
+    )
+  }
   return (
     <tr>
       <td className="h-12 py-2">
@@ -92,6 +141,7 @@ function Users() {
   const searchId = useId()
   const [q, setQ] = useState('')
   const search = useDeferredValue(q.trim())
+  const wide = useWideLayout()
   const { data, error, refetch } = useQuery({
     queryKey: ['admin', 'users', search],
     queryFn: ({ signal }) => searchUsers(search, signal),
@@ -118,32 +168,41 @@ function Users() {
           onRetry={() => refetch()}
         />
       )}
+      {!wide && data && data.items.length > 0 && (
+        <RowCards label="Users" className="mt-1">
+          {data.items.map((u) => (
+            <UserRow key={u.id} u={u} me={user?.id} card />
+          ))}
+        </RowCards>
+      )}
       {/* Scrolls sideways on a phone instead of pushing the page wider. */}
-      <div className="relative mt-3 overflow-x-auto">
-        <table className="w-full text-[13px]">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th scope="col" className="h-10 font-medium">
-                User
-              </th>
-              <th scope="col" className="font-medium">
-                Role
-              </th>
-              <th scope="col" className="font-medium">
-                Status
-              </th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data?.items.map((u) => (
-              <UserRow key={u.id} u={u} me={user?.id} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {wide && (
+        <div className="relative mt-3 overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-border text-left text-muted-foreground">
+                <th scope="col" className="h-10 font-medium">
+                  User
+                </th>
+                <th scope="col" className="font-medium">
+                  Role
+                </th>
+                <th scope="col" className="font-medium">
+                  Status
+                </th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data?.items.map((u) => (
+                <UserRow key={u.id} u={u} me={user?.id} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {data && data.items.length === 0 && (
         <p className="mt-3 text-sm text-muted-foreground">No users match.</p>
       )}
@@ -156,6 +215,7 @@ function Attention() {
     queryKey: ['admin', 'attention'],
     queryFn: ({ signal }) => getAttention(signal),
   })
+  const wide = useWideLayout()
   if (!data && error) {
     return (
       <Section title="Needs attention">
@@ -175,6 +235,86 @@ function Attention() {
     <Section title="Needs attention">
       {empty ? (
         <p className="text-sm text-muted-foreground">Nothing needs attention right now.</p>
+      ) : !wide ? (
+        <div className="flex flex-col gap-5">
+          {data.payment_reviews.length > 0 && (
+            <div>
+              <h3 className="text-[13px] font-medium text-text-secondary">
+                Payments held for review ({data.payment_reviews.length})
+              </h3>
+              <RowCards label="Payments held for review">
+                {data.payment_reviews.map((r) => (
+                  <RowCard
+                    key={r.payment_id}
+                    title={r.razorpay_payment_id}
+                    status={<span className="text-urgency">{r.review_note}</span>}
+                    fields={[
+                      { label: 'Order', value: r.order_ref },
+                      {
+                        label: 'Amount',
+                        value:
+                          r.currency === 'INR'
+                            ? formatRupees(r.amount_paise)
+                            : `${r.amount_paise} ${r.currency}`,
+                      },
+                      { label: 'Event', value: r.event_title, wide: true },
+                    ]}
+                  />
+                ))}
+              </RowCards>
+            </div>
+          )}
+          {data.failed_refunds.length > 0 && (
+            <div>
+              <h3 className="text-[13px] font-medium text-text-secondary">
+                Failed refunds ({data.failed_refunds.length})
+              </h3>
+              <RowCards label="Failed refunds">
+                {data.failed_refunds.map((f) => (
+                  <RowCard
+                    key={f.payment_id}
+                    title={f.buyer_name}
+                    fields={[
+                      { label: 'Order', value: f.order_ref },
+                      { label: 'Amount', value: formatRupees(f.amount_paise) },
+                      { label: 'Event', value: f.event_title, wide: true },
+                    ]}
+                    actions={
+                      <Link
+                        to={`/organiser/events/${f.event_id}/dashboard`}
+                        className={buttonVariants({ variant: 'outline' })}
+                      >
+                        Open dashboard to retry
+                      </Link>
+                    }
+                  />
+                ))}
+              </RowCards>
+            </div>
+          )}
+          {data.failed_emails.length > 0 && (
+            <div>
+              <h3 className="text-[13px] font-medium text-text-secondary">
+                Emails that failed ({data.failed_emails.length})
+              </h3>
+              <RowCards label="Emails that failed">
+                {data.failed_emails.map((e) => (
+                  <RowCard
+                    key={e.id}
+                    title={EMAIL_KIND_LABEL[e.kind] ?? e.kind}
+                    fields={[
+                      { label: 'Created', value: formatEventDateTime(e.created_at, IST) },
+                      { label: 'Tries', value: e.attempts },
+                      ...(e.last_error
+                        ? [{ label: 'Last error', value: e.last_error, wide: true }]
+                        : []),
+                    ]}
+                  />
+                ))}
+              </RowCards>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex flex-col gap-5 text-[13px]">
           {data.payment_reviews.length > 0 && (
@@ -250,6 +390,7 @@ function Events() {
     queryKey: ['admin', 'events'],
     queryFn: ({ signal }) => listAllEvents(signal),
   })
+  const wide = useWideLayout()
   return (
     <Section title="All events">
       {!data && error && (
@@ -260,48 +401,73 @@ function Events() {
           onRetry={() => refetch()}
         />
       )}
-      <div className="relative overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[13px]">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th scope="col" className="h-10 font-medium">
-                Event
-              </th>
-              <th scope="col" className="font-medium">
-                Organiser
-              </th>
-              <th scope="col" className="font-medium">
-                Date
-              </th>
-              <th scope="col" className="font-medium">
-                Status
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data?.items.map((e) => (
-              <tr key={e.id}>
-                <td className="h-10">
-                  <Link
-                    to={`/organiser/events/${e.id}/dashboard`}
-                    className="font-medium hover:underline"
-                  >
-                    {e.title}
-                  </Link>
-                  <span className="text-muted-foreground"> · {e.city || '—'}</span>
-                </td>
-                <td>{e.organiser_name}</td>
-                <td className="whitespace-nowrap text-text-secondary">
-                  {formatEventDateTime(e.starts_at, e.timezone)}
-                </td>
-                <td>
-                  <StatusChip status={e.status} />
-                </td>
+      {!wide && data && (
+        <RowCards label="All events" className="-my-3">
+          {data.items.map((e) => (
+            <RowCard
+              key={e.id}
+              title={
+                <Link
+                  to={`/organiser/events/${e.id}/dashboard`}
+                  className="inline-flex min-h-11 items-center hover:underline"
+                >
+                  {e.title}
+                </Link>
+              }
+              subtitle={e.city || '—'}
+              status={<StatusChip status={e.status} />}
+              fields={[
+                { label: 'Organiser', value: e.organiser_name },
+                { label: 'Date', value: formatEventDateTime(e.starts_at, e.timezone) },
+              ]}
+            />
+          ))}
+        </RowCards>
+      )}
+      {wide && (
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[640px] text-[13px]">
+            <thead>
+              <tr className="border-b border-border text-left text-muted-foreground">
+                <th scope="col" className="h-10 font-medium">
+                  Event
+                </th>
+                <th scope="col" className="font-medium">
+                  Organiser
+                </th>
+                <th scope="col" className="font-medium">
+                  Date
+                </th>
+                <th scope="col" className="font-medium">
+                  Status
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data?.items.map((e) => (
+                <tr key={e.id}>
+                  <td className="h-10">
+                    <Link
+                      to={`/organiser/events/${e.id}/dashboard`}
+                      className="font-medium hover:underline"
+                    >
+                      {e.title}
+                    </Link>
+                    <span className="text-muted-foreground"> · {e.city || '—'}</span>
+                  </td>
+                  <td>{e.organiser_name}</td>
+                  <td className="whitespace-nowrap text-text-secondary">
+                    {formatEventDateTime(e.starts_at, e.timezone)}
+                  </td>
+                  <td>
+                    <StatusChip status={e.status} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Section>
   )
 }

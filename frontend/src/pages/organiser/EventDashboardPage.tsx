@@ -10,7 +10,9 @@ import { OrderStatusLabel } from '@/components/dashboard/OrderStatusLabel'
 import { RefundDialog } from '@/components/dashboard/RefundDialog'
 import { SalesChart } from '@/components/dashboard/SalesChart'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { Button } from '@/components/ui/button'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { fetchCheckinStats, RECENT_LABEL } from '@/lib/checkin'
 import {
@@ -184,6 +186,7 @@ function LiveCheckin({ eventId, data }: { eventId: string; data: Dashboard }) {
 
 function DashboardBody({ data }: { data: Dashboard }) {
   const { event, money, totals } = data
+  const wide = useWideLayout()
   return (
     <div className="mt-6 flex flex-col gap-4">
       <FailedRefunds eventId={event.id} data={data} />
@@ -218,46 +221,64 @@ function DashboardBody({ data }: { data: Dashboard }) {
       </div>
 
       <Panel title="Tiers">
-        <div className="relative overflow-x-auto">
-          <table className="w-full min-w-[560px] text-[13px]">
-            <thead>
-              <tr className="border-b border-border text-left text-muted-foreground">
-                <th scope="col" className="h-10 font-medium">
-                  Tier
-                </th>
-                <th scope="col" className="text-right font-medium">
-                  Price
-                </th>
-                <th scope="col" className="text-right font-medium">
-                  Sold
-                </th>
-                <th scope="col" className="text-right font-medium">
-                  On hold
-                </th>
-                <th scope="col" className="text-right font-medium">
-                  Remaining
-                </th>
-                <th scope="col" className="text-right font-medium">
-                  Quantity
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border tabular-nums">
-              {data.tiers.map((t) => (
-                <tr key={t.id}>
-                  <th scope="row" className="h-10 text-left font-medium">
-                    {t.name}
+        {!wide ? (
+          <RowCards label="Tiers" className="-my-3">
+            {data.tiers.map((t) => (
+              <RowCard
+                key={t.id}
+                title={t.name}
+                fields={[
+                  { label: 'Price', value: formatRupees(t.price_paise) },
+                  { label: 'Sold', value: formatCount(t.sold) },
+                  { label: 'On hold', value: formatCount(t.held) },
+                  { label: 'Remaining', value: formatCount(t.remaining) },
+                  { label: 'Quantity', value: formatCount(t.quantity) },
+                ]}
+              />
+            ))}
+          </RowCards>
+        ) : (
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[560px] text-[13px]">
+              <thead>
+                <tr className="border-b border-border text-left text-muted-foreground">
+                  <th scope="col" className="h-10 font-medium">
+                    Tier
                   </th>
-                  <td className="text-right">{formatRupees(t.price_paise)}</td>
-                  <td className="text-right">{formatCount(t.sold)}</td>
-                  <td className="text-right">{formatCount(t.held)}</td>
-                  <td className="text-right">{formatCount(t.remaining)}</td>
-                  <td className="text-right text-muted-foreground">{formatCount(t.quantity)}</td>
+                  <th scope="col" className="text-right font-medium">
+                    Price
+                  </th>
+                  <th scope="col" className="text-right font-medium">
+                    Sold
+                  </th>
+                  <th scope="col" className="text-right font-medium">
+                    On hold
+                  </th>
+                  <th scope="col" className="text-right font-medium">
+                    Remaining
+                  </th>
+                  <th scope="col" className="text-right font-medium">
+                    Quantity
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border tabular-nums">
+                {data.tiers.map((t) => (
+                  <tr key={t.id}>
+                    <th scope="row" className="h-10 text-left font-medium">
+                      {t.name}
+                    </th>
+                    <td className="text-right">{formatRupees(t.price_paise)}</td>
+                    <td className="text-right">{formatCount(t.sold)}</td>
+                    <td className="text-right">{formatCount(t.held)}</td>
+                    <td className="text-right">{formatCount(t.remaining)}</td>
+                    <td className="text-right text-muted-foreground">{formatCount(t.quantity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Panel>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
@@ -305,6 +326,39 @@ function DashboardBody({ data }: { data: Dashboard }) {
         <Panel title="Recent orders">
           {data.recent_orders.length === 0 ? (
             <p className="text-sm text-muted-foreground">No orders yet.</p>
+          ) : !wide ? (
+            <RowCards label="Recent orders" className="-my-3">
+              {data.recent_orders.map((o) => (
+                <RowCard
+                  key={o.id}
+                  title={o.buyer_name}
+                  status={<OrderStatusLabel status={o.status} failed={o.refund_failed} />}
+                  fields={[
+                    { label: 'Order', value: o.ref },
+                    { label: 'Total', value: formatRupees(o.total_paise) },
+                    { label: 'Tickets', value: o.tiers, wide: true },
+                    ...(o.refund_reason
+                      ? [{ label: 'Refund reason', value: o.refund_reason, wide: true }]
+                      : []),
+                  ]}
+                  actions={
+                    o.status === 'paid' && (
+                      <RefundDialog
+                        eventId={event.id}
+                        seatsReturn={event.refund_returns_seats}
+                        target={{
+                          orderId: o.id,
+                          orderRef: o.ref,
+                          buyerName: o.buyer_name,
+                          tickets: o.tickets,
+                          totalPaise: o.total_paise,
+                        }}
+                      />
+                    )
+                  }
+                />
+              ))}
+            </RowCards>
           ) : (
             <div className="relative overflow-x-auto">
               <table className="w-full min-w-[620px] text-[13px]">

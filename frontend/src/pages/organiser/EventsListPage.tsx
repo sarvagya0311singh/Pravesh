@@ -3,8 +3,10 @@ import { Link } from 'react-router'
 
 import { LoadError } from '@/components/feedback/LoadError'
 import { OrganiserLayout } from '@/components/organiser/OrganiserLayout'
+import { RowCard, RowCards } from '@/components/organiser/RowCards'
 import { StatusChip } from '@/components/organiser/StatusChip'
 import { buttonVariants } from '@/components/ui/button'
+import { useWideLayout } from '@/hooks/useMediaQuery'
 import { useEventList } from '@/hooks/useEvents'
 import { formatEventDateTime } from '@/lib/datetime'
 import { getOverview } from '@/lib/dashboard'
@@ -15,6 +17,7 @@ const num = (n: number) => n.toLocaleString('en-IN')
 
 export function EventsListPage() {
   const list = useEventList()
+  const wide = useWideLayout()
   const { data: events, isPending } = list
   // Sold / capacity and net revenue come from the overview endpoint (server-side sums, D-059).
   const overview = useQuery({
@@ -90,6 +93,56 @@ export function EventsListPage() {
               Create your first event, add ticket tiers, then publish it when it's ready.
             </p>
           </section>
+        ) : events && !wide ? (
+          <RowCards framed label="Your events">
+            {events.map((event) => {
+              const n = numbers.get(event.id)
+              return (
+                <RowCard
+                  key={event.id}
+                  title={
+                    <Link
+                      to={`/organiser/events/${event.id}`}
+                      className="inline-flex min-h-11 items-center text-foreground hover:underline"
+                    >
+                      {event.title}
+                    </Link>
+                  }
+                  subtitle={CATEGORY_LABEL[event.category]}
+                  status={<StatusChip status={event.status} />}
+                  fields={[
+                    {
+                      label: 'Date',
+                      value: formatEventDateTime(event.starts_at, event.timezone),
+                    },
+                    { label: 'City', value: event.city || '—' },
+                    {
+                      label: 'Sold',
+                      value: n ? (
+                        <>
+                          {num(n.sold)}
+                          <span className="text-muted-foreground"> / {num(n.capacity)}</span>
+                        </>
+                      ) : (
+                        '—'
+                      ),
+                    },
+                    { label: 'Net revenue', value: n ? formatRupees(n.net_paise) : '—' },
+                  ]}
+                  actions={
+                    event.status !== 'draft' && (
+                      <Link
+                        to={`/organiser/events/${event.id}/dashboard`}
+                        className={buttonVariants({ variant: 'outline' })}
+                      >
+                        Dashboard <span className="sr-only">for {event.title}</span>
+                      </Link>
+                    )
+                  }
+                />
+              )
+            })}
+          </RowCards>
         ) : events ? (
           <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full min-w-[760px] text-[13px]">
