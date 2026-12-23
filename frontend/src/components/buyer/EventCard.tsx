@@ -80,8 +80,20 @@ export function EventCard({ event }: { event: PublicEventCard }) {
             <p className="mt-1 text-sm leading-[1.45] text-text-secondary">
               {formatWhen(event.starts_at, event.timezone)}
             </p>
-            <p className="text-sm leading-[1.45] text-muted-foreground">
-              {[event.venue_name, event.city].filter(Boolean).join(' · ')}
+            {/* At most two lines (D-082): a long venue is cut short, the city always shows. */}
+            <p className="flex min-w-0 items-end text-sm leading-[1.45] text-muted-foreground">
+              {event.venue_name && (
+                <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">
+                  {event.venue_name}
+                </span>
+              )}
+              {event.city && (
+                // Never shrinks for the venue; only an absurdly long city wraps, within half the row.
+                <span className="max-w-1/2 shrink-0 [overflow-wrap:anywhere]">
+                  {event.venue_name ? '\u00a0· ' : ''}
+                  {event.city}
+                </span>
+              )}
             </p>
             <PriceLine event={event} />
           </div>

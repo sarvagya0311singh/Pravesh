@@ -4,7 +4,7 @@ Last updated: 2026-12-23
 
 ## Current phase
 
-**Milestone 12.1 (last fixes before deployment): done 2026-12-22, with the D-081 fixes on 2026-12-23.** D-080 is approved (D-081). Next: Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
+**Milestone 13 (small polish): done 2026-12-23.** Server errors show at once, one "couldn't load" pattern with Try again, organiser and admin lists as cards on phones, and two-line venue lines on Discover (D-082; builder choices in D-083, waiting for the planning chat's review). Milestone 12.1 was done 2026-12-22, with the D-081 fixes on 2026-12-23. Next: Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
 
 ## Done
 
@@ -68,6 +68,11 @@ Last updated: 2026-12-23
   - **Production files:** Dockerfile, `docker-compose.prod.yml`, Caddy, nightly backups, `vercel.json`, `.env.production.example`. The whole stack was tested locally.
   - **CI:** pip-audit and npm audit; Dependabot.
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
+- Milestone 13: small polish (D-082, D-083):
+  - **Server errors at once:** one shared query rule; an API error is not retried, an unreachable API is tried 3 times in all (0.5s, then 1s). Mutations never retry.
+  - **One error pattern:** `LoadError` ("couldn't load" + "Try again" with a busy state; a quieter outline version on the dashboard and admin) on every failed page or section load. No "Try again" for 403 or 404. A failed background refresh keeps the data on screen.
+  - **Lists on phones:** below 768px, organiser events, the dashboard's tiers and recent orders, attendees, the editor's tiers and promo codes, and all admin lists are stacked cards; tables unchanged from 768px. New e2e check at 360px with axe.
+  - **Discover cards:** the "venue · city" line is at most two lines and the city always shows.
 - Milestone 12.1: last fixes before deployment (D-079, D-080):
   - the demo notice also shows on the mobile event page, above the hero; an e2e check at 390px covers Discover, event, checkout, My tickets (notice shown) and the ticket QR page and scanner (not shown);
   - every seed venue and street address is invented (cities stay real), and so are the ones in tests;
@@ -130,13 +135,7 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
 
 ### Later
 
-Ideas from the Milestone 12 visual check (not done, because they would be redesigns):
-- [ ] One error pattern everywhere: buyer pages show a card with "Try again", while the dashboard and admin show an inline red line with no retry button.
-- [ ] Fail faster: a server error waits for three automatic retries (about 7 seconds) before the error shows. Retrying only network errors would show server errors at once.
-- [ ] On phones, show the organiser tables (events, attendees, orders) as stacked cards instead of sideways-scrolling tables.
-- [ ] Clamp long venue lines on Discover cards to two lines, like the titles.
-
-
+- [ ] The "← All events" back link above the dashboard, attendees and editor headers is a 16px-tall text link, below the 44px target on phones (seen in the Milestone 13 check; not changed, because it isn't one of the lists).
 - [ ] **Run the README quickstart on a Mac** once, including `make migrate` and `make test` (which creates `pravesh_test`). The Mac setup is paused (D-073).
 - [ ] TypeScript 7: pinned to 6.0 until typescript-eslint supports 7.
 - [ ] Open Graph preview tags for event pages (need server rendering, D-031).

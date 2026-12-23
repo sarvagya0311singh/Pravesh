@@ -397,7 +397,7 @@ Motion is quick, tactile and functional. Tokens: `--pv-ease-out: cubic-bezier(0.
 ## Area guidance
 
 ### Buyer pages (event list, event page, checkout, tickets)
-Mobile-first at 390px with the full cinema mood: the marquee hero, Playfair titles, ticket stubs and the checkout bar. One loud element per screen (the hero or poster); lists of events use calm cards with the poster image, event title (Playfair), date stub and a "From ₹499" price line, not identical feature tiles.
+Mobile-first at 390px with the full cinema mood: the marquee hero, Playfair titles, ticket stubs and the checkout bar. One loud element per screen (the hero or poster); lists of events use calm cards with the poster image, event title (Playfair), date stub and a "From ₹499" price line, not identical feature tiles. On a card the title is at most two lines, and so is the "venue · city" line (D-082): a long venue name is cut short with an ellipsis, and the city always shows after it.
 
 ### Organiser dashboard
 Designed for the desktop first, dense and quieter, and it must also work well on a phone (lists become cards below 768px; see "Lists on phones"). Instrument Sans does almost all the work; Playfair appears only for the event's name in a page header. Gold is rarer: the one primary action per view and selected nav items. Prices in tables are Ivory and tabular, not Bulb Light. 14px body, 13px tables with 40px rows, Card panels with hairline dividers, no hero art and no bulbs. Status uses the signal colours as small text labels with a dot (Signal Green "On sale", Urgency Orange "Almost sold out", Signal Red "Cancelled").

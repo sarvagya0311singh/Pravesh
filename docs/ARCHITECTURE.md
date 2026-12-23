@@ -1,7 +1,7 @@
 # Pravesh: architecture (current)
 
 This file describes the architecture **as it is now**. The reasons behind it live in `docs/DECISIONS.md`.
-Status: **Milestone 12** (demo mode, accessibility checks in the e2e tests, layout fixes, screenshots and the share preview; before that: event change and reminder emails, account settings, ticket resend and calendar files, error screens and lazy-loaded pages; before that: the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-22.
+Status: **Milestone 13** (server errors at once, one load-error pattern, organiser and admin lists as cards on phones; before that: demo mode, accessibility checks in the e2e tests, layout fixes, screenshots and the share preview; before that: event change and reminder emails, account settings, ticket resend and calendar files, error screens and lazy-loaded pages; before that: the Redis fast gate, hardening, load and end-to-end tests, production setup; before that: accounts and roles; organiser events, tiers, promo codes and covers; public catalogue, event page and demo seed; checkout with seat holds; Razorpay payments in test mode; QR tickets, the email outbox, email verification and password reset; check-in staff and the scanner PWA; the organiser dashboard, attendees and CSV export, organiser refunds, refunds on cancel, and a minimal admin). Last updated 2026-12-23.
 
 ## Tech stack
 
@@ -210,6 +210,9 @@ No login needed; `public.py` holds the queries, `public_router.py` the endpoints
 - **Layout rules (Milestone 12):** single-column grids use `grid-cols-1`, table scroll boxes are `relative overflow-x-auto`, `body` has `overflow-wrap: break-word`, and `Button size="sm"` has a 44px `::before` hit area.
 - **Errors and loading (Milestone 11):**
   - Every route sits under one `errorElement` (`components/layout/RouteError.tsx`), and `main.tsx` wraps the app in `AppErrorBoundary`.
+  - `main.tsx` builds its QueryClient with `createQueryClient()` (`lib/queryClient.ts`, D-083): queries retry only when the API can't be reached (twice, after 0.5s and 1s), never on an API error; mutations never retry.
+  - A failed page or section load shows `components/feedback/LoadError.tsx` ("Try again" only when it can help, `canRetry` in `lib/errors.ts`). Pages check data before errors, so a failed background refresh keeps the data on screen.
+  - Organiser and admin lists render either their table (768px and up) or `components/organiser/RowCards.tsx` cards, chosen by `useWideLayout()` in `hooks/useMediaQuery.ts`.
   - Both show `ErrorScreen`: "Something went wrong", or "This page didn't load" for a lazy file that failed to download, with "Reload" and "Go home". There is never a stack trace in production.
   - The organiser, admin and scanner pages are lazy chunks (`routes.tsx`, `lazyPage`), with a delayed, quiet "Loading…" state.
 

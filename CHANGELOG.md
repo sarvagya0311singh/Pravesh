@@ -5,6 +5,17 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-23 · Account B · main (Milestone 13)
+
+Small polish (D-082 records the planning chat's approval; builder choices in D-083). Frontend only; no backend, payment, hold or check-in logic changes. Four commits:
+- **Server errors at once** (part 1): new `lib/queryClient.ts`, used by `main.tsx`. API errors aren't retried; an unreachable API is tried 3 times in all; mutations never retry. Tests: a 500 shows after one request, unreachable gives 3 calls, a mutation is sent once.
+- **One error pattern** (part 2): new `components/feedback/LoadError.tsx` (message, "Try again" with a busy state, a quiet version for the dashboard and admin, `role="alert"`, focus kept after a retry). Used on Discover, event, checkout (selection and order), My tickets, ticket, orders list, organiser list and sales numbers, editor and staff, dashboard, attendees, the three admin sections, the scanner event list and the scanner. No "Try again" for 403/404; data stays on screen when a background refresh fails.
+- **Lists on phones** (part 3): new `hooks/useMediaQuery.ts` and `components/organiser/RowCards.tsx`. Below 768px: organiser events, the dashboard's tiers and recent orders, attendees, the editor's tiers and promo codes, and admin users, events and "Needs attention" are stacked cards with every action at 44px. Tables unchanged from 768px. New e2e test at 360px with axe on the organiser list, dashboard, attendees, editor and admin.
+- **Discover cards** (part 4): the "venue · city" line is at most two lines; the city always shows.
+- Visual check: every changed screen at 360, 768 and 1280px in normal, empty, long-text and error states with a temporary sweep (not committed); nothing scrolls sideways at 360px. `make screenshots` rerun: only order references changed, so the images were not recommitted.
+- Checks: frontend eslint, tsc, prettier, 178 passed; `make e2e` 6 passed; `make screenshots` 7 passed.
+- Files: `frontend/src/lib/queryClient.ts` (+ test), `frontend/src/main.tsx`, `frontend/src/lib/errors.ts`, `frontend/src/components/feedback/LoadError.tsx` (+ test), `frontend/src/hooks/useMediaQuery.ts`, `frontend/src/components/organiser/RowCards.tsx`, `TiersSection.tsx`, `PromoSection.tsx`, `StaffSection.tsx`, `EventCard.tsx`, `OrdersList.tsx`, buyer, organiser, admin and scanner pages and their tests, `frontend/src/test/renderRoute.tsx`, `e2e/tests/journey.spec.ts`, `DESIGN.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, `CHANGELOG.md`.
+
 ## 2026-12-23 · Account B · main (D-081 fixes)
 
 D-081 records the planning chat's approval of D-080, with two fixes.

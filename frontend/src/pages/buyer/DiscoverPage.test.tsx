@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { PublicEventCard } from '@/lib/catalogue'
@@ -56,4 +56,18 @@ test('explains an empty result and offers to clear the filters', async () => {
   renderRoute('/?q=opera')
   expect(await screen.findByText('No events match these filters')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+})
+
+test('the venue line reads "venue · city"; only the venue is clamped, so the city always shows', async () => {
+  mockApi({
+    'GET /api/auth/me': { status: 401, body: { detail: 'You need to log in.' } },
+    'GET /api/events/filters': { status: 200, body: { cities: [], categories: [] } },
+    'GET /api/events': { status: 200, body: { items: [CARD], next_cursor: null } },
+  })
+  renderRoute('/')
+  const card = await screen.findByRole('link', { name: /Sufi Nights at the Fort/ })
+  expect(card).toHaveTextContent('Moonlit Ramparts Amphitheatre · Jodhpur')
+  const venue = within(card).getByText('Moonlit Ramparts Amphitheatre')
+  expect(venue).toHaveClass('line-clamp-2')
+  expect(within(card).getByText('· Jodhpur', { exact: false })).toHaveClass('shrink-0')
 })
