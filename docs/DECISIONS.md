@@ -834,3 +834,11 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - D-080 is approved, with two fixes:
   - `deploy/pull-backup.sh` uses the local `pg_restore` only if it is version 19 or newer; otherwise the `postgres:19-alpine` image through Docker; if neither is there, it stops with a clear message that says what to do. DEPLOY.md recommends Docker Desktop first.
   - `make screenshots` takes the Discover shot while every visible event is on sale, so the first card shows a price.
+
+**D-082: Milestone 13, small polish** · 2026-12-23 · Accepted (planning chat)
+- The four ideas from the Milestone 12 visual check are approved:
+  - show server errors straight away (no automatic retries for API errors);
+  - one error pattern for failed page and section loads;
+  - organiser and admin lists as stacked cards on phones;
+  - Discover's venue line limited to two lines.
+- Organiser and admin lists must now work well on phones, so DESIGN.md's "desktop-first, usable down to 768px" lines are updated to match. The desktop look doesn't change.

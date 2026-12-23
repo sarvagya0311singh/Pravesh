@@ -26,9 +26,12 @@ export function mockApi(handlers: Record<string, Reply | Handler>) {
   return fn
 }
 
-/** Render the real route table at `path`, with a fresh query cache. */
-export function renderRoute(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** Render the real route table at `path`, with a fresh query cache. Pass the app's own client
+ * (`createQueryClient()`) to test its retry rules; the default never retries, for speed. */
+export function renderRoute(
+  path: string,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(
     <QueryClientProvider client={client}>
