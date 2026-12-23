@@ -5,6 +5,15 @@ Format: `## YYYY-MM-DD · Account · branch` then what changed and which files.
 
 ---
 
+## 2026-12-23 · Account B · main (D-081 fixes)
+
+D-081 records the planning chat's approval of D-080, with two fixes.
+- **`deploy/pull-backup.sh`:** checks the dump with a local `pg_restore` only if it is version 19 or newer; otherwise uses the `postgres:19-alpine` image through Docker; if neither is there, it stops before connecting and says what to do (Docker Desktop first, or the PostgreSQL 19 client from apt.postgresql.org). The summary line says which checker was used. Tested all three cases against a throwaway production stack through the ssh stand-in: a local pg_restore 19 (a stand-in that reports 19, because none is installed here) is used; a local 16 (Ubuntu 24.04's) is skipped in favour of Docker; 16 with Docker stopped, and no pg_restore and no Docker at all, both stop with the message. The stack was removed afterwards.
+- **DEPLOY.md:** recommends Docker Desktop first, and says Ubuntu's own `postgresql-client` is too old.
+- **`make screenshots`:** "tonight's" show stays days away and on sale until after the Discover shot. Then `screens_data.py tonight <id>` moves it to an evening slot for the ticket and scanner shots. The Discover test fails if any card says sales have closed or haven't opened. Rerun: Discover's first card shows "From ₹499"; the ticket shows 6:00 PM; the scanner says "Valid".
+- Checks: backend 395 passed, ruff, format, mypy; frontend eslint, tsc, prettier, 166 passed; `make e2e` 5 passed; `make screenshots` 7 passed.
+- Files: `deploy/pull-backup.sh`, `docs/DEPLOY.md`, `e2e/stack/screens_data.py`, `e2e/screens/screenshots.spec.ts`, `docs/images/*`, `frontend/public/og-image.png`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`.
+
 ## 2026-12-22 · Account B · main (Milestone 12.1)
 
 Last fixes before deployment (D-079 records the planning chat's approval of D-078; builder choices in D-080).

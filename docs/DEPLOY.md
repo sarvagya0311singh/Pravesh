@@ -277,10 +277,17 @@ error, removes the half-finished folder and leaves `LAST_RUN_FAILED.txt` in `~/p
 until a later run succeeds.
 
 ```bash
-# on your computer, in WSL, from the repo (once: sudo apt install postgresql-client, or keep
-# Docker Desktop running; the script needs one of them to check the dump)
+# on your computer, in WSL, from the repo, with Docker Desktop running
 deploy/pull-backup.sh ubuntu@203.0.113.7
 ```
+
+To check the dump, the script needs `pg_restore` **19 or newer**, because the server runs
+Postgres 19. **Recommended: Docker Desktop** (with WSL integration on, and running): the script
+then uses the `postgres:19-alpine` image, and you install nothing else. It uses a local
+`pg_restore` only if that is version 19 or newer. Ubuntu's own `postgresql-client` package is
+older, so it isn't enough; a new enough one comes from the PostgreSQL apt repository
+([apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt)). If neither is available, the script
+stops before connecting and says what to do.
 
 Options: `BACKUP_DIR` (default `~/pravesh-backups`; it refuses a folder inside the repo), `KEEP`
 (default 14), `SSH_OPTS` (for example `-i ~/.ssh/oracle`).

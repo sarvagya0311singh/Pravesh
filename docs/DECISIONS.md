@@ -821,7 +821,7 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
   - DEPLOY.md gets corrections for Oracle;
   - the screenshot data no longer depends on the time of day.
 
-**D-080: Milestone 12.1 builder choices** · 2026-12-22 · Proposed (builder, for the planning chat to review)
+**D-080: Milestone 12.1 builder choices** · 2026-12-22 · Accepted (builder; approved by the planning chat in D-081, with fixes)
 - **Demo notice on phones:** the event page renders `DemoBanner` itself with `lg:hidden`, in the normal flow above the hero, so it pushes the hero down instead of covering the back and share buttons. Desktop still gets it from `SiteHeader`.
 - **Invented venues:** The Chuckle Cellar (Mumbai), Moonlit Ramparts Amphitheatre (Jodhpur), Neem Tree Courtyard (Bengaluru), Red Earth Pottery Loft (Pune), Peacock Feather Theatre (New Delhi), Monsoon Reel Cafe (Kochi) and Sandpiper Beach Stage (Goa), with invented street addresses. A web search of each name with its city found no real venue of that name. Tests reuse the same seven names, so no unchecked name is in the repo. The real "Jai Pol gate" tier note became "the east gate". The event titles stay ("Sufi Nights at the Fort" names no real fort).
 - **Migrations:** the `migrate` service reuses the app's YAML anchor (same image, env and volumes) with `restart: "no"` and no healthcheck; `api` and `worker` also keep waiting for healthy Postgres and Redis.
@@ -829,3 +829,8 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - **Weekly runs:** Windows Task Scheduler calling `wsl.exe` (free, already there), or a calendar reminder. Nothing runs on a server or a third-party service.
 - **Oracle:** 1 OCPU and 4 GB, as asked; DEPLOY.md step 11 suggests 3 GB (not below 2 GB) when memory stays under 25%. Facts are checked against Oracle's Always Free resources, Free Tier and Managing Regions pages; the Free Tier FAQ refused automated access, so it isn't cited.
 - **Screenshots:** "tonight's" show is sold while still days away, then moved to an evening slot (6 PM to 10 PM local; an earlier day's slot covers the small hours) where the check-in window is open, so the scanner says "Valid" at any hour. Checked for every minute of the day.
+
+**D-081: Review of D-080** · 2026-12-23 · Accepted (planning chat)
+- D-080 is approved, with two fixes:
+  - `deploy/pull-backup.sh` uses the local `pg_restore` only if it is version 19 or newer; otherwise the `postgres:19-alpine` image through Docker; if neither is there, it stops with a clear message that says what to do. DEPLOY.md recommends Docker Desktop first.
+  - `make screenshots` takes the Discover shot while every visible event is on sale, so the first card shows a price.

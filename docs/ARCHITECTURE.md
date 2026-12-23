@@ -65,6 +65,8 @@ Named volumes: pgdata, redisdata, media, backups, caddy_data, caddy_config. Only
 - Off-server copies: `deploy/pull-backup.sh`, run from the owner's computer, streams `pg_dump`
   (from the postgres container) and a tar of the media volume (from the api container) over SSH
   into a dated local folder, checks both (pg_restore --list, tar -t, SHA256SUMS) and keeps 14.
+  The dump check needs pg_restore 19+: a local one if new enough, else the postgres:19-alpine
+  image through Docker (D-081).
   It writes nothing on the server (D-080).
 - Security headers: HSTS and friends from Caddy on API responses (`deploy/Caddyfile`), and a CSP that
   allows Razorpay Checkout plus the same headers from Vercel (`frontend/vercel.json`).

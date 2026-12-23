@@ -1,10 +1,10 @@
 # Pravesh: progress
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Current phase
 
-**Milestone 12.1 (last fixes before deployment): done 2026-12-22.** Next: the planning chat reviews D-080 (Milestone 12.1 builder choices). Then Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
+**Milestone 12.1 (last fixes before deployment): done 2026-12-22, with the D-081 fixes on 2026-12-23.** D-080 is approved (D-081). Next: Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
 
 ## Done
 
@@ -75,6 +75,7 @@ Last updated: 2026-12-22
   - `deploy/pull-backup.sh` pulls a fresh database dump and the media volume to your own computer over SSH, checks them and keeps 14 copies; restoring into an empty database tested;
   - DEPLOY.md: 1 OCPU and 4 GB on Oracle (and why), a memory check after a day, the home region, out-of-stock servers, staying on the free plan, weekly off-server backups;
   - the screenshot data shows an evening show whatever time it runs.
+  - D-081 fixes: `pull-backup.sh` checks dumps only with `pg_restore` 19 or newer (local if new enough, else Docker, else a clear message); `make screenshots` takes Discover while every event is on sale.
 - Milestone 12: demo mode and final polish (D-076, D-077, D-078):
   - **Review fixes:**
     - no "event changed" email or preview for an event that had already ended;
@@ -125,7 +126,7 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
 - [ ] Check the share preview: the live page's `og:image` must start with `https://` (DEPLOY.md step 4; set `SITE_URL` for a custom domain).
 - [ ] Put the live URL in the README.
 - [ ] Save `.env` (especially `TICKET_SIGNING_KEY`) in a password manager.
-- [ ] Run `deploy/pull-backup.sh` once from your computer, then weekly (DEPLOY.md "Off-server backups"). Not yet tried against a real server: SSH itself, Docker permissions for the `ubuntu` user and Windows Task Scheduler.
+- [ ] Have Docker Desktop running in WSL (pull-backup.sh checks dumps with its `postgres:19-alpine` image), then run `deploy/pull-backup.sh` once from your computer, then weekly (DEPLOY.md "Off-server backups"). Not yet tried against a real server: SSH itself, Docker permissions for the `ubuntu` user and Windows Task Scheduler.
 
 ### Later
 

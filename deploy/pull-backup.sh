@@ -60,13 +60,27 @@ esac
 mkdir -p -- "$BACKUP_DIR"
 dir_ok=1
 
-# Reading a dump back needs pg_restore: installed locally, or through Docker.
+# Reading a dump back needs pg_restore 19 or newer (the server runs Postgres 19, and an older
+# pg_restore can't read its dumps). A local one is used only if it is new enough; otherwise the
+# postgres:19-alpine image through Docker (D-081).
+step="finding pg_restore 19 or newer"
+local_major=""
 if command -v pg_restore >/dev/null 2>&1; then
+  local_major="$(pg_restore --version 2>/dev/null | sed -nE 's/.*\) ([0-9]+).*/\1/p' | head -n 1)"
+fi
+if [[ "$local_major" =~ ^[0-9]+$ ]] && ((local_major >= 19)); then
   pg_list() { pg_restore --list "$1"; }
+  checker="pg_restore $local_major (local)"
 elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   pg_list() { docker run --rm -i postgres:19-alpine pg_restore --list <"$1"; }
+  checker="pg_restore from the postgres:19-alpine image (Docker)"
 else
-  fail "checking a dump needs pg_restore (sudo apt install postgresql-client) or a running Docker"
+  found="no pg_restore"
+  if [[ -n "$local_major" ]]; then found="pg_restore $local_major (too old)"; fi
+  fail "checking the dump needs pg_restore 19 or newer, and this computer has $found and no
+running Docker. Easiest fix: install Docker Desktop, turn on its WSL integration and start it,
+then run this again (it uses the postgres:19-alpine image). Or install the PostgreSQL 19 client
+from the PostgreSQL apt repository (apt.postgresql.org); Ubuntu's own postgresql-client is older."
 fi
 
 # One command on the server, run inside the repo folder there. Read-only by construction.
@@ -122,4 +136,4 @@ files=$(grep -vc '/$' "$final/media.list" || true)
 echo "Backup saved: $final"
 echo "  database.dump  $(du -h "$final/database.dump" | cut -f1), $tables tables"
 echo "  media.tar.gz   $(du -h "$final/media.tar.gz" | cut -f1), $files files"
-echo "  kept the newest $KEEP copies (${#old[@]} older removed)"
+echo "  kept the newest $KEEP copies (${#old[@]} older removed); checked with $checker"

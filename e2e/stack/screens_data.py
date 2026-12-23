@@ -6,8 +6,9 @@ Run by e2e/screens/ through stack/cli.sh, while the e2e API is up:
 
 It refuses to run unless APP_ENV=test (whose database name must end in _e2e or _test). It:
 1. creates the demo events with the real demo-mode job (app/demo.py), plus one demo event
-   "tonight", always an evening show (6 PM to 10 PM) with check-in open, whatever time it runs,
-   so the scanner can show "Valid";
+   "tonight". It stays days away and on sale until `screens_data.py tonight <id>` (run by the
+   spec after the Discover shot) moves it to an evening show (6 PM to 10 PM) with check-in
+   open, whatever time it runs, so the scanner can show "Valid";
 2. gives the demo organiser a throwaway password (e2e only) so the tests can log in;
 3. creates a few fictional buyers who pay through the real HTTP path, using the e2e fake
    Razorpay. Then it spreads the payment times over the last days, so the dashboard chart
@@ -182,13 +183,6 @@ async def main() -> None:
     # Asha's ticket for tonight: shown with its QR, then scanned "Valid".
     tonight_order = await asyncio.to_thread(buy, api, origin, BUYERS[0][1], tonight, 2, 0)
     async with SessionLocal() as db:
-        start = evening_start(now_utc(), tonight.timezone)
-        await db.execute(
-            update(Event)
-            .where(Event.id == tonight.id)
-            .values(starts_at=start, ends_at=start + TONIGHT_LENGTH)
-        )
-        await db.commit()
         ticket_id = await db.scalar(
             select(Ticket.id)
             .where(Ticket.order_id == uuid.UUID(tonight_order))
@@ -213,5 +207,24 @@ async def main() -> None:
     )
 
 
+async def move_tonight(event_id: uuid.UUID) -> None:
+    """Phase two (`screens_data.py tonight <event id>`), run after the Discover shot: move
+    "tonight's" show to an evening slot with check-in open. Until then it is days away and on
+    sale, so every card on Discover shows a price. Safe to run more than once."""
+    settings = get_settings()
+    if settings.app_env != "test" or not settings.demo_mode:
+        sys.exit("screens_data.py runs only on the e2e stack (APP_ENV=test, DEMO_MODE=true).")
+    async with SessionLocal() as db:
+        event = await db.get(Event, event_id)
+        assert event is not None
+        start = evening_start(now_utc(), event.timezone)
+        event.starts_at, event.ends_at = start, start + TONIGHT_LENGTH
+        await db.commit()
+    await engine.dispose()
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    if sys.argv[1:2] == ["tonight"]:
+        asyncio.run(move_tonight(uuid.UUID(sys.argv[2])))
+    else:
+        asyncio.run(main())

@@ -35,6 +35,14 @@ interface Data {
 }
 let data: Data
 let ticketCode = ''
+let tonightMoved = false
+
+/** After the Discover shot: "tonight's" show moves to this evening (check-in open). */
+function moveTonightToEvening() {
+  if (tonightMoved) return
+  cli('python', '../e2e/stack/screens_data.py', 'tonight', data.tonight_id)
+  tonightMoved = true
+}
 
 function cli(...args: string[]): string {
   return execFileSync(CLI, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
@@ -78,6 +86,9 @@ test('Discover', async ({ browser }) => {
   await page.goto('/')
   await expect(page.getByRole('link', { name: /Sufi Nights at the Fort/ }).first()).toBeVisible()
   await page.waitForLoadState('networkidle')
+  // Every card shows a price: nothing closed, nothing waiting to open.
+  await expect(page.getByText('Ticket sales have closed')).toHaveCount(0)
+  await expect(page.getByText(/^On sale from/)).toHaveCount(0)
   await save(page, 'discover')
 })
 
@@ -114,6 +125,7 @@ test('checkout with the countdown', async ({ browser }) => {
 })
 
 test('ticket with its QR code', async ({ browser }) => {
+  moveTonightToEvening()
   const page = await open(browser)
   await logIn(page, data.buyer)
   await page.goto(`/tickets/${data.ticket_id}`)
@@ -124,6 +136,7 @@ test('ticket with its QR code', async ({ browser }) => {
 })
 
 test('scanner says Valid', async ({ browser }) => {
+  moveTonightToEvening()
   const page = await open(browser)
   await logIn(page, data.organiser)
   await page.goto(`/scan/${data.tonight_id}`)
