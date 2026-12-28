@@ -20,6 +20,8 @@ class Settings(BaseSettings):
         env_file=(REPO_ROOT / ".env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # A bad setting's value is never echoed in the error: DATABASE_URL holds a password.
+        hide_input_in_errors=True,
     )
 
     # development (your machine), test (the end-to-end tests: turns on the fake Razorpay and
@@ -27,7 +29,13 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     app_name: str = "Pravesh"
 
+    # As copied from Neon (postgresql://...?sslmode=require&channel_binding=require) or the
+    # asyncpg form; app/core/dburl.py converts it, with TLS and certificate checks (D-085).
     database_url: str = "postgresql+asyncpg://pravesh:pravesh@localhost:5432/pravesh"
+    # Connections kept open, plus extra ones under load. 10 at most is plenty for one
+    # process, and far below Neon's limit (112 at 0.25 CU).
+    database_pool_size: int = 5
+    database_max_overflow: int = 5
     redis_url: str = "redis://localhost:6379/0"
 
     # Comma-separated list of allowed browser origins (the Vite dev server by default).

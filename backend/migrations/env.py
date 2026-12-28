@@ -6,10 +6,10 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
-from app.core.db import Base
+from app.core.db import Base, make_engine
+from app.core.dburl import parse_database_url
 from app.modules.booking import models as booking_models  # noqa: F401
 from app.modules.dashboard import models as dashboard_models  # noqa: F401
 
@@ -21,7 +21,9 @@ from app.modules.payments import models as payments_models  # noqa: F401
 from app.modules.tickets import models as tickets_models  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# Not put into alembic.ini's options: the URL holds the password, and configparser would
+# choke on a % in it. Migrations use the direct (not pooled) Neon address (D-085).
+DATABASE_URL = get_settings().database_url
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -32,7 +34,7 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Emit SQL to stdout without connecting to a database."""
     context.configure(
-        url=config.get_main_option("sqlalchemy.url"),
+        url=parse_database_url(DATABASE_URL).url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -48,11 +50,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = make_engine(DATABASE_URL, poolclass=pool.NullPool)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()
