@@ -30,22 +30,22 @@ async def keep_demo_events(ctx: dict[str, Any]) -> int:
     return await ensure_demo_events(now=now_utc())
 
 
-class WorkerSettings:
-    functions: ClassVar[list[Any]] = [
-        noop,
-        cleanup_expired_sessions,
-        release_expired_holds,
-        resync_gate,
-        reconcile_payments,
-        refund_payment,
-        deliver_notification,
-        send_pending_notifications,
-        send_event_reminders,
-        keep_demo_events,
-    ]
-    cron_jobs: ClassVar[list[Any]] = [
-        # Daily at 03:00 UTC (08:30 IST), a quiet hour.
-        cron(cleanup_expired_sessions, hour={3}, minute={0}, run_at_startup=False),
+# The embedded worker (EMBEDDED_WORKER, D-085) runs fewer jobs at once: it shares 512 MB
+# and a tenth of a CPU with the API.
+EMBEDDED_MAX_JOBS = 4
+
+
+def cron_jobs() -> list[Any]:
+    """The schedule, as fresh objects for each worker start (arq stores each cron's next run
+    on the object, so a restarted worker catches up again).
+
+    Every cron also runs at startup: on Render's free plan the service sleeps when idle and
+    may miss any schedule, so each wake-up catches up on holds, the gate, payments, emails,
+    reminders, demo events and old sessions (D-084)."""
+    return [
+        # Daily at 03:00 UTC (08:30 IST), a quiet hour, and at startup (the server may never
+        # be awake at 03:00).
+        cron(cleanup_expired_sessions, hour={3}, minute={0}, run_at_startup=True, unique=True),
         # Seat holds (D-035): every 30 seconds. Checkout also releases inline, so a late
         # worker never makes seats look sold out.
         cron(release_expired_holds, second={0, 30}, run_at_startup=True, unique=True),
@@ -75,4 +75,25 @@ class WorkerSettings:
         # Demo mode (D-077): daily at 00:30 UTC (06:00 IST) and at startup. Only adds events.
         cron(keep_demo_events, hour={0}, minute={30}, run_at_startup=True, unique=True),
     ]
+
+
+FUNCTIONS: list[Any] = [
+    noop,
+    cleanup_expired_sessions,
+    release_expired_holds,
+    resync_gate,
+    reconcile_payments,
+    refund_payment,
+    deliver_notification,
+    send_pending_notifications,
+    send_event_reminders,
+    keep_demo_events,
+]
+
+
+class WorkerSettings:
+    """The separate worker process (development and docker-compose.prod.yml)."""
+
+    functions: ClassVar[list[Any]] = FUNCTIONS
+    cron_jobs: ClassVar[list[Any]] = cron_jobs()
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

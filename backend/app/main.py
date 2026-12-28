@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import health, site
 from app.core.config import get_settings
 from app.core.db import engine
+from app.core.embedded_worker import start_embedded, stop_embedded
 from app.core.errors import install_error_handlers
 from app.core.origin_check import OriginCheckMiddleware
 from app.core.redis import redis_client
@@ -32,7 +33,15 @@ from app.modules.tickets.router import router as tickets_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
+    # Render's free plan: the ARQ worker runs inside this process (D-084, D-085).
+    embedded = get_settings().embedded_worker
+    if embedded:
+        await start_embedded()
+    try:
+        yield
+    finally:
+        if embedded:
+            await stop_embedded()
     await redis_client.aclose()
     await gate.close()
     await engine.dispose()

@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # from GET /api/site.
     demo_mode: bool = False
     media_root: Path = REPO_ROOT / "media"
+    # Run the ARQ worker inside the API process, started and stopped with the app (D-084):
+    # Render's free plan has no background workers. Use it with ONE uvicorn worker (start.sh).
+    # Off in development and in docker-compose.prod.yml, which run a separate worker.
+    embedded_worker: bool = False
 
     # Razorpay, TEST MODE ONLY (D-045). Empty = payments aren't set up: the payment
     # endpoints answer with a clear error instead. A key that isn't a test key stops the app

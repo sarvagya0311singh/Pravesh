@@ -853,3 +853,16 @@ Format: **D-xxx: Title** · date · status (Proposed / Accepted / Superseded) ·
 - **What stays a table:** the dashboard's "Orders" by status and the check-in tiers fit at 360px. The dashboard's Tiers panel (six columns) didn't, so it is cards too. "Needs attention" on the admin page is also cards on phones.
 - **Discover venue line:** the venue is clamped to two lines and the city sits beside it in a span that never shrinks (at most half the line), so a long venue ends with "…" and the city still shows.
 - **Checks:** a temporary Playwright sweep (deleted, not committed) captured each changed screen at 360, 768 and 1280px in normal, empty, long-text and error states and measured sideways scroll and small targets. The only small targets left at 360px are the existing "← All events" text link above the dashboard and attendees headers, and the hidden file input of the cover upload.
+
+**D-084: Free hosting on Vercel + Render + Neon** · 2026-12-28 · Accepted (planning chat)
+- D-083 is approved.
+- Supersedes D-066's single-server plan:
+  - frontend: Vercel Hobby;
+  - API and ARQ worker together: one free Render web service (512 MB RAM, 0.1 CPU, Singapore);
+  - Redis: Render Key Value free;
+  - database: Neon free, Postgres 19, Singapore.
+- Why: it must cost ₹0 permanently, with no payment card added. The backend sleeping after 15 idle minutes is accepted.
+- D-066 rejected Neon because the crons would keep it awake all month. That no longer applies: when Render sleeps, the crons stop and Neon sleeps too.
+- Accepted trade-offs: a slow first visit; while asleep, holds, payment checks and emails wait until the next wake-up, and reminders may be late or missed; Redis data may be lost at any time.
+- Never use Render's free Postgres: it expires after 30 days.
+- docker-compose.prod.yml, the Caddyfile and pull-backup.sh stay as the "own server" option.
