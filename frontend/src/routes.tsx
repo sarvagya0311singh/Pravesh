@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 
 import { RequireAuth, RequireRole } from '@/components/auth/guards'
+import { AppShell } from '@/components/feedback/WakeNotice'
 import { PageLoading } from '@/components/layout/PageLoading'
 import { RouteError } from '@/components/layout/RouteError'
 import { AccountPage } from '@/pages/AccountPage'
@@ -85,4 +86,6 @@ const pages: RouteObject[] = [
 
 /** Every page sits under one error boundary: a crash or a page that fails to download shows
  * the friendly error screen (Milestone 11). */
-export const routes: RouteObject[] = [{ errorElement: <RouteError />, children: pages }]
+export const routes: RouteObject[] = [
+  { element: <AppShell />, errorElement: <RouteError />, children: pages },
+]

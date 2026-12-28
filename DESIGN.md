@@ -484,6 +484,14 @@ One pattern for "this page or section couldn't load": `LoadError` (`components/f
 - **Announced:** the title and line are in a `role="alert"` region. After a successful retry the box disappears, and focus moves to the first heading of what replaced it.
 - **Data first:** only for a load with nothing to show. If a background refresh fails while data is on screen, the data stays and no error appears.
 
+### Waking up the demo server (Milestone 14, D-084, D-085)
+The free server sleeps after 15 idle minutes and takes about a minute to start. If any API request has waited about **3 seconds** without an answer, a calm notice covers the page's loading state:
+- **Layout:** full screen on Lobby Black, centred, max 24rem wide: a 24px gold-text spinner (`LoaderCircle`, stroke 1.75), then "Waking up the demo server." (16px semibold, Ivory) and "This can take a minute or two." below it (14px, Muted). No card, no bulbs, no illustration: it's a pause, not a poster.
+- **Motion:** fades in over 200ms; the spinner turns only while waiting and stands still under reduced motion.
+- **Goes away** as soon as the API answers, and the page appears in its place. GET requests keep retrying for about **3 minutes** (waits of 1, 2, 4, then 5 seconds); after that the page shows its normal load error with "Try again" (see Load errors). POST requests are never retried.
+- **Screen readers:** an always-present polite live region (not `role="status"`, so pages keep their own) reads the full sentence once when the notice appears and is emptied when it goes. The visual layer is `aria-hidden`.
+
+
 ## Content rules
 
 - **Prices:** rupees with Indian digit grouping: ₹499, ₹1,999, ₹1,00,000. Format with `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })`. Show paise only when non-zero. "Free" instead of ₹0.

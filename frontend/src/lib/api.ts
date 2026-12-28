@@ -7,11 +7,25 @@ export interface Health {
   redis?: PartStatus
 }
 
-/** Thrown when the API itself cannot be reached (or did not answer like the API). */
+import {
+  browserIsOffline,
+  isRetryableMethod,
+  retryWait,
+  sleep,
+  wakeTiming,
+  watchRequest,
+} from '@/lib/wake'
+
+/** Thrown when the API itself cannot be reached (or did not answer like the API).
+ * `afterWaking`: a GET kept trying for minutes while the server woke (lib/wake.ts), so
+ * asking again at once won't help. */
 export class ApiUnreachableError extends Error {
-  constructor() {
+  readonly afterWaking: boolean
+
+  constructor(afterWaking = false) {
     super('API unreachable')
     this.name = 'ApiUnreachableError'
+    this.afterWaking = afterWaking
   }
 }
 
@@ -61,20 +75,45 @@ function parseError(status: number, body: unknown): ApiError {
   return new ApiError(status, FALLBACK_MESSAGE, {}, raw)
 }
 
+interface FetchOptions {
+  method?: string
+  body?: unknown
+  signal?: AbortSignal
+  headers?: Record<string, string>
+}
+
 /**
  * Call the API (same origin: the Vite proxy in development, the Vercel proxy in production).
  * The session cookie travels automatically; the browser adds the Origin header the API
  * checks on non-GET requests.
+ *
+ * GET requests that can't reach the API are tried again for up to about 3 minutes, because
+ * the free demo server may be waking up (lib/wake.ts, D-085). Other methods are sent once.
  */
-export async function apiFetch<T>(
-  path: string,
-  options: {
-    method?: string
-    body?: unknown
-    signal?: AbortSignal
-    headers?: Record<string, string>
-  } = {},
-): Promise<T> {
+export async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
+  const watch = watchRequest()
+  try {
+    if (!isRetryableMethod(options.method ?? 'GET')) return await fetchOnce<T>(path, options)
+    const started = Date.now()
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fetchOnce<T>(path, options)
+      } catch (err) {
+        if (!(err instanceof ApiUnreachableError) || browserIsOffline()) throw err
+        if (Date.now() - started >= wakeTiming().giveUpAfterMs) {
+          throw new ApiUnreachableError(true)
+        }
+        await sleep(retryWait(attempt), options.signal)
+      }
+    }
+  } finally {
+    watch.done()
+  }
+}
+
+const NOT_JSON = Symbol('not json')
+
+async function fetchOnce<T>(path: string, options: FetchOptions): Promise<T> {
   const isForm = options.body instanceof FormData
   const hasJson = options.body !== undefined && !isForm
   let res: Response
@@ -100,11 +139,14 @@ export async function apiFetch<T>(
     throw new ApiUnreachableError()
   }
   if (res.status === 204) return undefined as T
-  const body: unknown = await res.json().catch(() => null)
+  const body: unknown = await res.json().catch(() => NOT_JSON)
   if (!res.ok) {
-    if (body === null && res.status >= 500) throw new ApiUnreachableError()
-    throw parseError(res.status, body)
+    if (body === NOT_JSON && res.status >= 500) throw new ApiUnreachableError()
+    throw parseError(res.status, body === NOT_JSON ? null : body)
   }
+  // A "successful" answer that isn't JSON didn't come from the API: Render's HTML page while
+  // the server starts, or a proxy's page. Treat it as unreachable, never as data.
+  if (body === NOT_JSON) throw new ApiUnreachableError()
   return body as T
 }
 
