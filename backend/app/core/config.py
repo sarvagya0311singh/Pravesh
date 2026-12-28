@@ -54,8 +54,9 @@ class Settings(BaseSettings):
     google_redirect_url: str = "http://localhost:5180/api/auth/google/callback"
 
     # Uploaded files (D-028b). "local" keeps them on disk under media_root, served at
-    # /media; a cloud backend (S3-compatible) is added at deployment.
-    storage_backend: str = "local"
+    # /media. "database" keeps them in Postgres (Render's free plan, whose disk is wiped on
+    # every sleep; D-085), also served at /media by the API.
+    storage_backend: Literal["local", "database"] = "local"
 
     # How long a seat hold lasts before its seats are released (D-036).
     hold_minutes: int = 10

@@ -67,6 +67,7 @@ TABLES = (
     "staff_invites",
     "ticket_checkins",
     "export_logs",
+    "media_files",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 

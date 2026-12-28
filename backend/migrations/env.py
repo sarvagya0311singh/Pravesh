@@ -7,6 +7,7 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 
+from app.core import storage as storage_models  # noqa: F401  (media_files)
 from app.core.config import get_settings
 from app.core.db import Base, make_engine
 from app.core.dburl import parse_database_url

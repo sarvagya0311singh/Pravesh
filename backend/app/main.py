@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import health, site
+from app.api import health, media, site
 from app.core.config import get_settings
 from app.core.db import engine
 from app.core.embedded_worker import start_embedded, stop_embedded
@@ -85,7 +85,10 @@ def create_app() -> FastAPI:
         app.include_router(fake_razorpay.router)
     install_error_handlers(app)
 
-    if settings.storage_backend == "local":
+    if settings.storage_backend == "database":
+        # Covers stored in Postgres (Render's free plan, D-085).
+        app.include_router(media.router)
+    elif settings.storage_backend == "local":
         # Uploaded covers from the media folder. In production Caddy serves /media itself,
         # straight from the same volume (deploy/Caddyfile), so these requests never get here.
         settings.media_root.mkdir(parents=True, exist_ok=True)
