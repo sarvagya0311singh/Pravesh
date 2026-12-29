@@ -110,3 +110,21 @@ async def test_production_health_details_for_admins(
         async with client_from("203.0.113.9", Cookie=f"pravesh_session={token}") as public:
             body = (await public.get("/api/health")).json()
         assert ("db" in body) is detailed
+
+
+async def test_live_answers_without_the_database_or_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Render's health check path (D-085): only says the process is up."""
+    from app.api import health as health_module
+    from app.main import app
+
+    async def broken() -> str:
+        raise AssertionError("must not be called")
+
+    monkeypatch.setattr(health_module, "check_db", broken)
+    monkeypatch.setattr(health_module, "check_redis", broken)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.get("/api/live")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}

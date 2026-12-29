@@ -1,4 +1,5 @@
-# Production on one server (D-066): Caddy (HTTPS) in front of the API, plus the worker,
+# The "own server" option (D-066; the free setup is Vercel + Render + Neon, D-084, DEPLOY.md).
+# Production on one server: Caddy (HTTPS) in front of the API, plus the worker,
 # Postgres, Redis and a nightly backup. Only Caddy publishes ports (80 and 443).
 #
 #   cp .env.production.example .env    # then fill it in (docs/DEPLOY.md)
@@ -21,6 +22,9 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     STORAGE_BACKEND: local
     MEDIA_ROOT: /data/media
+    # The separate worker service below runs the jobs; the Render-only embedded worker stays off
+    # even if .env says otherwise (D-085).
+    EMBEDDED_WORKER: "false"
   volumes:
     - media:/data/media
   depends_on:

@@ -91,3 +91,15 @@ async def health(
     if not detailed:
         return HealthResponse(status=overall)
     return HealthResponse(status=overall, db=db, redis=redis)
+
+
+class LiveResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+
+
+@router.get("/api/live", response_model=LiveResponse)
+async def live() -> LiveResponse:
+    """Render's health check (Milestone 14, D-085): the process is up and answering. It
+    touches neither Postgres nor Redis, so a brief Redis restart doesn't make Render restart
+    the app, and health checks never keep the Neon database awake."""
+    return LiveResponse()

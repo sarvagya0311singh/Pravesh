@@ -7,9 +7,9 @@ staff scan them on their phones.
 The hard part of ticketing isn't the pages, it's the moment 500 people try to buy the last 100
 seats. Pravesh is built around that: **it never oversells, and a load test proves it.**
 
-> Status: Milestone 12 done. All features are built, with load, end-to-end and accessibility tests,
-> a labelled demo mode and production setup ready. Next: deploying it (Milestone 10b,
-> [docs/DEPLOY.md](docs/DEPLOY.md)).
+> Status: Milestone 14 done. All features are built, with load, end-to-end and accessibility tests,
+> a labelled demo mode, and a free hosting setup (Vercel + Render + Neon) tested to fit. Next:
+> deploying it (Milestone 10b, [docs/DEPLOY.md](docs/DEPLOY.md)).
 
 <table>
   <tr>
@@ -56,38 +56,38 @@ flowchart LR
         SPA["React app<br/>(buyers, organisers, scanner PWA)"]
         RZP["Razorpay Checkout"]
     end
-    subgraph Vercel
-        Static["Static build<br/>+ /api, /media rewrites"]
+    subgraph Vercel["Vercel (Hobby)"]
+        Static["Static build<br/>+ /api, /media proxy<br/>(covers cached)"]
     end
-    subgraph Server["One server (Docker Compose)"]
-        Caddy["Caddy<br/>HTTPS"]
-        API["FastAPI<br/>modular monolith"]
-        Worker["ARQ worker<br/>crons and jobs"]
-        PG[("PostgreSQL<br/>source of truth")]
-        Redis[("Redis<br/>fast gate, queue,<br/>rate limits")]
-        Media[["media volume<br/>(covers)"]]
+    subgraph Render["Render (free, Singapore)"]
+        API["FastAPI modular monolith<br/>+ ARQ worker in the same process"]
+        Redis[("Key Value (Redis)<br/>fast gate, queue,<br/>rate limits")]
     end
+    PG[("Neon PostgreSQL 19<br/>source of truth,<br/>covers too")]
     Razorpay["Razorpay API<br/>(test mode)"]
     Resend["Resend<br/>(email)"]
 
-    SPA --> Static --> Caddy
-    Caddy --> API
-    Caddy --> Media
+    SPA --> Static --> API
     API --> PG
     API --> Redis
-    Worker --> PG
-    Worker --> Redis
     SPA -.-> RZP
-    Razorpay -- "signed webhooks" --> Caddy
+    Razorpay -- "signed webhooks" --> API
     API --> Razorpay
-    Worker --> Razorpay
-    Worker --> Resend
+    API --> Resend
 ```
 
 The backend is one FastAPI app split into modules (identity, events, booking, payments, tickets,
-notify, dashboard, admin) that call each other only through small public functions. A worker
-process runs the background jobs: releasing expired holds, reconciling payments, sending refunds
-and emails. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); every choice and its reason is
+notify, dashboard, admin) that call each other only through small public functions. An ARQ worker
+runs the background jobs: releasing expired holds, reconciling payments, sending refunds and
+emails.
+
+**Hosting (D-084):** everything runs on free plans, ₹0 a month with no payment card: the web app
+on Vercel, the API and its worker as one Render web service, Redis on Render Key Value and Postgres
+on Neon, all in Singapore. The API sleeps after 15 quiet minutes, so the first visit after that
+shows "Waking up the demo server" for about a minute, and every wake-up catches up on the jobs it
+missed. It was measured to fit Render's 512 MB and 0.1 CPU (about 110 MB at rest, 350 MB at peak).
+Step-by-step guide: [docs/DEPLOY.md](docs/DEPLOY.md); a single-server Docker Compose setup is kept
+as an alternative. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); every choice and its reason is
 logged in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Key design decisions, in plain words
@@ -146,7 +146,7 @@ point of the test is that the answers stay right under that pressure. Raw result
 | Jobs | ARQ worker with crons |
 | Payments and email | Razorpay (test mode only), Resend |
 | Tests | pytest (340 tests, real Postgres and Redis), Vitest, Playwright end to end, k6 load test |
-| Hosting | One server with Docker Compose and Caddy (HTTPS), frontend on Vercel ([docs/DEPLOY.md](docs/DEPLOY.md)) |
+| Hosting | Free plans: Vercel (web app), Render (API + worker, Key Value for Redis), Neon (Postgres); a single-server Docker Compose option ([docs/DEPLOY.md](docs/DEPLOY.md)) |
 | CI | GitHub Actions: lint, types, all tests, end to end, dependency audits; Dependabot weekly |
 
 ## Running locally
@@ -415,9 +415,11 @@ and never changes or deletes an event. This is meant for the public demo (D-077)
 
 ## Deploying
 
-[docs/DEPLOY.md](docs/DEPLOY.md) is a step-by-step guide: one server (Oracle Cloud Always Free or
-any small VPS) running `docker-compose.prod.yml`, the frontend on Vercel, Razorpay webhooks and
-Resend email.
+[docs/DEPLOY.md](docs/DEPLOY.md) is a step-by-step guide for the free setup: Neon (Postgres 19),
+Render Key Value (Redis) and a Render web service (the API with its worker), all in Singapore, the
+web app on Vercel, Razorpay test webhooks, optional Resend email, a smoke test, and weekly backups
+with `deploy/neon-backup.sh`. It costs ₹0 and needs no payment card. A short section covers running
+`docker-compose.prod.yml` on your own server instead.
 
 ## Layout
 
@@ -426,7 +428,7 @@ backend/     FastAPI app (app/), Alembic migrations, pytest tests, Dockerfile. M
 frontend/    React + Vite + TypeScript, Tailwind CSS, shadcn/ui, TanStack Query; vercel.json.
 e2e/         Playwright end-to-end tests.
 loadtest/    k6 script, runner and saved results.
-deploy/      Caddyfile and the backup script for production.
+deploy/      neon-backup.sh (free setup); Caddyfile and backup scripts for the own-server option.
 docs/        Project overview, architecture, decisions, progress, deployment guide.
 docker-compose.yml        Postgres + Redis for local development.
 docker-compose.prod.yml   The whole stack on one server.

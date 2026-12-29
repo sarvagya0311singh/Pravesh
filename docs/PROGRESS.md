@@ -1,10 +1,12 @@
 # Pravesh: progress
 
-Last updated: 2026-12-23
+Last updated: 2026-12-29
 
 ## Current phase
 
-**Milestone 13 (small polish): done 2026-12-23.** Server errors show at once, one "couldn't load" pattern with Try again, organiser and admin lists as cards on phones, and two-line venue lines on Discover (D-082; builder choices in D-083, waiting for the planning chat's review). Milestone 12.1 was done 2026-12-22, with the D-081 fixes on 2026-12-23. Next: Milestone 10b (deployment, with the user). The public site will run with `DEMO_MODE=true` (D-077); the hosting choice must cost ₹0 permanently (D-074).
+**Milestone 14 (free hosting on Vercel + Render + Neon): done 2026-12-29.** D-084 (planning chat) picks free plans with no payment card; builder choices in D-085, waiting for the planning chat's review. The API and the ARQ worker run as one process, catch up after every wake-up, keep covers in Postgres, accept Neon's connection string with verified TLS, and were measured to fit 512 MB / 0.1 CPU (~110 MB at rest, ~350 MB peak, ~50 s start). The web app shows "Waking up the demo server" while the API wakes. DEPLOY.md is rewritten for the free setup, with Neon backups from WSL. Nothing is deployed yet. Next: Milestone 10b, deploying with the user and the planning chat. **Open question for the planning chat:** lighter argon2 settings for 0.1 CPU (D-085; logins take ~5 s each, up to ~40 s when 10 arrive at once).
+
+Milestone 13 (small polish) was done 2026-12-23 (D-082, D-083).
 
 ## Done
 
@@ -68,6 +70,13 @@ Last updated: 2026-12-23
   - **Production files:** Dockerfile, `docker-compose.prod.yml`, Caddy, nightly backups, `vercel.json`, `.env.production.example`. The whole stack was tested locally.
   - **CI:** pip-audit and npm audit; Dependabot.
   - **Docs:** the README is the portfolio front page, plus the `docs/DEPLOY.md` guide.
+- Milestone 14: free hosting on Vercel + Render + Neon (D-084, D-085):
+  - the ARQ worker inside the API process (`EMBEDDED_WORKER`), restarted with backoff; every cron runs at startup, so each wake-up catches up; rate limits keep working (open) while Redis is down;
+  - Neon's connection string as copied, with verified TLS and a pool that survives Neon sleeping; direct address for the app and migrations;
+  - covers stored in Postgres (`STORAGE_BACKEND=database`) and served from `/media` with long immutable caching;
+  - "Waking up the demo server" with GET retries for up to 3 minutes;
+  - fits 512 MB / 0.1 CPU: one-process start (~50 s), lighter cover processing, pixel limits 25 MP JPEG / 12 MP PNG and WebP, at most 2 password hashes and 1 cover at once; `/api/live` for Render's health check;
+  - DEPLOY.md rewritten for the free setup; `deploy/neon-backup.sh` (restore tested).
 - Milestone 13: small polish (D-082, D-083):
   - **Server errors at once:** one shared query rule; an API error is not retried, an unreachable API is tried 3 times in all (0.5s, then 1s). Mutations never retry.
   - **One error pattern:** `LoadError` ("couldn't load" + "Try again" with a busy state; a quieter outline version on the dashboard and admin) on every failed page or section load. No "Try again" for 403 or 404. A failed background refresh keeps the data on screen.
@@ -115,23 +124,20 @@ All pre-deploy checks are complete (2026-12-20).
 - [x] **One real Razorpay test payment locally:** done 2026-12-20 by the user on Windows. A test-mode card payment was confirmed, the ticket was issued, and the ticket email was written to `outbox/`.
 - [x] **Check-in scanner:** done 2026-12-20 by the user on Windows with manual code entry: "Valid", then "Already used". Camera scanning on a real phone (README "Check-in scanner", through a cloudflared tunnel) is still untried; only a fake camera in headless Chromium has been tested.
 
-### Deployment (Milestone 10b, with the user; next, after the review of Milestone 12)
+### Deployment (Milestone 10b, with the user and the planning chat; next)
 
-The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Free is the leading option, not final.
+Free plans, ₹0, no payment card (D-084). Everything is in `docs/DEPLOY.md`.
 
-
-- [ ] Create the accounts:
-  - **a server:** Oracle Cloud Always Free (Ampere A1 VM, Ubuntu 24.04) or any small VPS with a public IPv4, ports 80 and 443 open;
-  - **Vercel:** sign in with GitHub; a project with root directory `frontend`, after putting the server's sslip.io hostname in `frontend/vercel.json`;
-  - **Razorpay test webhook:** test API keys, plus a webhook to `https://<server>/api/payments/webhook` with a secret and the events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed` and `refund.failed`;
-  - **Resend:** an account and an API key (without a domain it only delivers to the Resend account's own address).
-- [ ] Follow `docs/DEPLOY.md` steps 1 to 10 (the production ticket signing key is made on the server in step 6), and step 11 a day later (memory check).
-- [ ] Run the smoke-test checklist in DEPLOY.md.
-- [ ] Set `DEMO_MODE=true` in the server's `.env` (D-077) and check that the worker created 5 upcoming sample events.
-- [ ] Check the share preview: the live page's `og:image` must start with `https://` (DEPLOY.md step 4; set `SITE_URL` for a custom domain).
+- [ ] Planning chat reviews D-085 (including the argon2 question).
+- [ ] Step 1: make `TICKET_SIGNING_KEY` and the webhook secret **on your own computer**, save them and the Razorpay test keys in a password manager. Don't set a Razorpay IP whitelist.
+- [ ] Steps 2–6: Neon (Postgres 19, Singapore, max 0.25 CU, direct string), Render Key Value (Singapore, Free, noeviction), Vercel, the Render web service (Docker, Singapore, Free, `sh /app/start.sh`, health check `/api/live`), then put the Render address in `frontend/vercel.json`. Check every plan says Free; add no card; no uptime monitors.
+- [ ] Create the admin account from your computer (step 6).
+- [ ] Steps 7–8: the Razorpay test webhook; Resend (optional).
+- [ ] Step 9: the smoke test, including a wake-up after 20 quiet minutes.
+- [ ] Check that `DEMO_MODE=true` created 5 upcoming sample events, and the share preview's `og:image` starts with `https://`.
+- [ ] Run `deploy/neon-backup.sh` once, then weekly.
 - [ ] Put the live URL in the README.
-- [ ] Save `.env` (especially `TICKET_SIGNING_KEY`) in a password manager.
-- [ ] Have Docker Desktop running in WSL (pull-backup.sh checks dumps with its `postgres:19-alpine` image), then run `deploy/pull-backup.sh` once from your computer, then weekly (DEPLOY.md "Off-server backups"). Not yet tried against a real server: SSH itself, Docker permissions for the `ubuntu` user and Windows Task Scheduler.
+- **Only testable on the real platforms:** Render's real CPU speed and wake time against the Docker `--cpus 0.1` test; what Render and Vercel send while the service wakes (the app treats any non-JSON answer as "still waking"); Render's health checks; Vercel's CDN caching of covers; Neon's certificate with the app's strict TLS check (the image has the standard CA bundle); whether Neon's free plan allows a 0.25 CU maximum; Razorpay webhook retries to a sleeping service; `neon-backup.sh` against real Neon and Windows Task Scheduler.
 
 ### Later
 
@@ -142,7 +148,7 @@ The hosting choice is reopened: it must cost ₹0 permanently. Oracle Always Fre
 - [ ] Google sign-in credentials: follow README "Set up Google sign-in", put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and try a real Google login (only the mocked flow is tested).
 - [ ] Remove the pip-audit skip for CVE-2026-137940 (Pillow `ImageMath`; doesn't apply to Pravesh) once Pillow ships a fix (D-075).
 - [ ] Look again at the 4 moderate npm advisories (build-time only, through vite-plugin-pwa) when Dependabot offers an update.
-- [ ] Stretch goals from `docs/PROJECT.md`: offline scanning, seat maps, waitlist, Apple/Google Wallet passes, resale, AI-written descriptions. Cloud storage for covers only if the server's `media` volume isn't enough (D-066).
+- [ ] Stretch goals from `docs/PROJECT.md`: offline scanning, seat maps, waitlist, Apple/Google Wallet passes, resale, AI-written descriptions. Cloud storage for covers only if Neon's 1 GB isn't enough (D-085).
 
 ## Milestones (draft, to be rewritten for B1)
 

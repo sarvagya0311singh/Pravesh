@@ -22,7 +22,7 @@ Status: **Milestone 13** (server errors at once, one load-error pattern, organis
 | Testing | pytest (backend), Vitest (frontend), Playwright end to end (`e2e/`, D-069), k6 load test (`loadtest/`, D-068) |
 | CI | GitHub Actions: backend, frontend and end-to-end jobs, pip-audit and npm audit; Dependabot weekly (D-070) |
 | Local dev | Docker Compose (Postgres, Redis); code lives inside WSL2, not OneDrive |
-| Deployment | One server (Oracle Always Free or a VPS) with Docker Compose: Caddy (HTTPS), API, worker, Postgres, Redis, nightly backup; frontend on Vercel with `/api` and `/media` rewrites (D-066, `docs/DEPLOY.md`) |
+| Deployment | Free plans (D-084, D-085, `docs/DEPLOY.md`): frontend on Vercel Hobby with `/api` and `/media` rewrites; API with the ARQ worker inside it as one free Render web service (Docker, Singapore); Redis on Render Key Value free; Postgres 19 on Neon free (Singapore); covers in Postgres. The single-server Docker Compose stack (D-066) stays as the "own server" option |
 
 ## Shape of the system
 
@@ -39,7 +39,45 @@ FastAPI API (modular monolith) ───► ARQ worker (same codebase)
 External: Razorpay (payments, webhooks, refunds), Resend (email)
 ```
 
-### Production (D-066)
+### Production: free plans (D-084, D-085)
+
+```
+Browser ──► Vercel (static build; /api/*, /media/* proxied, covers cached by Vercel's CDN)
+              └──► Render web service "pravesh-api" (Docker, 512 MB, 0.1 CPU, Singapore; sleeps after 15 idle min)
+                     python -m app.start: alembic upgrade head, then uvicorn (1 worker) on $PORT
+                     └── ARQ worker inside the same process (EMBEDDED_WORKER=true)
+                     ├──► Neon Postgres 19 (direct address, verified TLS; sleeps after 5 idle min)
+                     └──► Render Key Value (Redis, 25 MB, no persistence, internal URL)
+Razorpay webhooks ──► Render web service directly
+```
+
+- **One process does everything** (`app/core/embedded_worker.py`): the FastAPI lifespan starts
+  an ARQ worker (max 4 jobs) and supervises it (restart after 1, 2, 4… s, max 60). Every cron runs
+  at startup, so each wake-up catches up on holds, the gate, payments, emails, reminders, demo
+  events and sessions. SIGTERM: stop taking jobs, 5 s for running ones, 20 s for uvicorn in all.
+- **Start** (`backend/start.sh` → `app/start.py`): migrations and uvicorn in one Python process
+  (one import of the app); a failed migration exits 1 and the app never starts. Startup is ~50 s
+  at 0.1 CPU (bytecode precompiled in the image, the dummy password hash made lazily).
+- **Database URL** (`app/core/dburl.py`): Neon's string as copied; `sslmode` → full certificate
+  and hostname checks; `channel_binding` dropped; a `-pooler` host turns off prepared-statement
+  caching. Pool 5 + 5, `pool_pre_ping`, `pool_recycle=240`. Alembic uses the same engine factory
+  (with `NullPool`). The string never appears in errors or logs.
+- **Covers in Postgres** (`STORAGE_BACKEND=database`, `DatabaseStorage`, table `media_files`),
+  served by `app/api/media.py` for valid keys only, with `nosniff`, an ETag and a one-year
+  immutable `Cache-Control`/`CDN-Cache-Control`, so Vercel keeps them. Event queries never read
+  `media_files`.
+- **Memory limits:** at most 2 password hashes and 1 cover processed at once; cover pixel limits
+  25 MP (JPEG, decoded at reduced size) and 12 MP (PNG, WebP). Measured: ~110 MB at rest, ~350 MB
+  peak.
+- **Health:** Render checks `/api/live` (no database or Redis). Redis calls time out after 1 s; rate
+  limits fail open while Redis is down; the seat gate falls back to Postgres.
+- **Waking up** (frontend `lib/wake.ts`, `WakeNotice`): after 3 s waiting the app shows "Waking up
+  the demo server"; GET requests retry an unreachable API (including a non-JSON success, such as a
+  platform's HTML page) for up to 3 minutes. Writes are never retried.
+- **Backups:** `deploy/neon-backup.sh` from the owner's computer: `pg_dump` with postgres:19-alpine
+  (verified TLS, the string never on a command line), checked, 14 kept outside the repo.
+
+### Own server (D-066, kept as an option)
 
 ```
 Browser ──► Vercel (static build; /api/*, /media/* rewritten) ──► Caddy :443 on the server
@@ -52,7 +90,8 @@ Named volumes: pgdata, redisdata, media, backups, caddy_data, caddy_config. Only
 
 - One image (`backend/Dockerfile`, multi-stage with uv, slim, non-root uid 10001, a healthcheck on
   `/api/health` from inside) runs the API and, with another command, the worker.
-- `APP_ENV=production` is pinned in the compose file. Startup refuses development defaults (see
+- `APP_ENV=production` is pinned in the compose file, with `EMBEDDED_WORKER=false` and local
+  cover storage. Startup refuses development defaults (see
   "Environments" below).
 - uvicorn runs with `--proxy-headers --forwarded-allow-ips=*`: port 8000 isn't published, so only
   Caddy can reach it. Caddy trusts `X-Forwarded-For` from any proxy because Vercel's addresses
@@ -496,9 +535,9 @@ e2e/                Playwright: playwright.config.ts starts stack/api.sh (APP_EN
                     screens/ + stack/screens_data.py + stack/compress.py (`make screenshots`)
 docs/images/        README screenshots (WebP, made by `make screenshots`)
 loadtest/           hold.js (k6), run.sh (`make loadtest`), results/ (saved JSON), out/ (git-ignored)
-deploy/             Caddyfile, backup.sh (nightly, on the server), pull-backup.sh (off-server, from your computer)
+deploy/             neon-backup.sh (free setup, from your computer); own server: Caddyfile, backup.sh (nightly), pull-backup.sh (over SSH)
 docker-compose.yml  Postgres 19 + Redis 8 only; the apps run natively
-docker-compose.prod.yml  the production stack (project name pravesh-prod)
+docker-compose.prod.yml  the "own server" production stack (project name pravesh-prod)
 .env.production.example  every production setting, with notes
 media/              uploaded files in development (git-ignored; LocalStorage, served at /media)
 outbox/             development emails, .html and .txt (git-ignored; OutboxFileSender)
@@ -509,5 +548,4 @@ Local ports (defaults, all set in `.env`): API 8000 (`API_PORT`), web 5180 (`FRO
 
 ## To be designed next
 
-Milestone 10b: the real deployment with the user (docs/DEPLOY.md), after the review of Milestone 12 (D-078). The public site runs with `DEMO_MODE=true` (D-077). The hosting choice is reopened: it must cost ₹0 permanently (D-074). Later: cloud storage for covers
-(S3-compatible) if the single server's volume isn't enough, and server-rendered social previews (D-031).
+Milestone 10b: the real deployment with the user on Vercel + Render + Neon (docs/DEPLOY.md, D-084), after the planning chat's review of D-085. The public site runs with `DEMO_MODE=true` (D-077). Later: server-rendered social previews (D-031).

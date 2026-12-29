@@ -1,337 +1,363 @@
 # Deploying Pravesh
 
-A step-by-step guide for a first deployment (D-066). At the end you'll have:
+A step-by-step guide for a first deployment on free plans (D-084, D-085). At the end you'll have:
 
-- **one server** (Oracle Cloud Always Free, or any small VPS) running the API, the worker,
-  Postgres, Redis and Caddy with Docker Compose, plus a nightly database backup;
-- **the web app on Vercel**, which forwards `/api` and `/media` to the server;
-- Razorpay **test mode** payments with webhooks, and real emails through **Resend**.
+- **the web app on Vercel** (Hobby), which forwards `/api` and `/media` to the API;
+- **the API and the background jobs on Render**, as one free web service in Singapore;
+- **Redis on Render Key Value** (free) and **Postgres 19 on Neon** (free), both in Singapore;
+- Razorpay **test mode** payments with webhooks, and (optionally) real emails through **Resend**.
 
-It costs nothing: Oracle's Always Free tier, Vercel's Hobby plan, Razorpay test mode and Resend's
-free plan. Plan on about an hour.
+It costs ₹0 and needs **no payment card**. Plan on about an hour.
 
-**Accounts you need:** Oracle Cloud (or a VPS provider), GitHub (the repo), Vercel (sign in with
-GitHub), Razorpay (test mode) and Resend.
+**What "free" means here (you accepted this in D-084):**
 
-Commands in grey boxes run **on the server** unless the step says otherwise.
+- The API **goes to sleep after 15 minutes without visitors**. The first visit after that waits
+  about a minute while it wakes up; the site shows "Waking up the demo server" meanwhile.
+- While it sleeps, nothing runs: expired seat holds, payment checks, emails and reminders wait until
+  the next visit wakes it. Reminders may be late or missed.
+- Redis can lose its data at any time. Nothing important lives only there: the app rebuilds what it
+  needs when it wakes up.
+
+**Accounts you need:** GitHub (the repo), [Neon](https://neon.com),
+[Render](https://render.com), [Vercel](https://vercel.com) (sign in with GitHub for all three),
+[Razorpay](https://dashboard.razorpay.com) (test mode) and, optionally,
+[Resend](https://resend.com).
+
+> **Three rules for the whole guide**
+> 1. **Never add a payment card** anywhere. Without a card these services can't charge you; at
+>    worst a service pauses until next month.
+> 2. **Check that every plan says Free** before you click Create (Neon, Render Key Value, Render
+>    web service, Vercel Hobby).
+> 3. **Don't use uptime monitors** (UptimeRobot, cron pings and so on) to keep the API awake. Render
+>    gives 750 free hours a month for all free services together; keeping it awake uses them up and
+>    then everything stops until next month.
 
 ---
 
-## 1. Create the server
+## 1. Before you start: make the secrets (on your own computer)
 
-**Oracle Cloud (Always Free).**
-1. Sign up at [cloud.oracle.com](https://cloud.oracle.com). A card is needed to verify you; it
-   isn't charged unless you upgrade the account.
-   - **Choose the home region carefully: it can't be changed later**, and Always Free servers can
-     only be created there ([Managing Regions](https://docs.oracle.com/en-us/iaas/Content/Identity/regions/managingregions.htm),
-     [Free Tier](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm)). Pick the
-     one closest to your users, for example India West (Mumbai) or India South (Hyderabad).
-   - **Stay on the free plan.** When the 30-day trial ends, the account keeps its Always Free
-     resources. Don't upgrade to Pay As You Go: a paid account is charged for anything above the
-     Always Free limits, so one wrong click (a bigger shape, an extra volume) would cost money.
-2. **Compute → Instances → Create instance.**
-   - Image: **Ubuntu 24.04** (or newer).
-   - Shape: **Ampere (VM.Standard.A1.Flex)** with **1 OCPU and 4 GB memory**. That's well within
-     Always Free (up to 2 OCPUs and 12 GB in total) and plenty for Pravesh.
-     **Why not the full 12 GB?** Oracle may reclaim an Always Free server it considers idle: one
-     whose CPU (95th percentile), network and memory use all stay below 20% for 7 days (the
-     memory rule applies to Ampere only). Pravesh at rest uses under 1 GB, so on 12 GB memory
-     would sit near 8%; on 4 GB it stays above 20%, which keeps the server from looking idle
-     ([Always Free resources, "Idle Compute Instances"](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)).
-   - Free servers are sometimes **out of stock**: an "out of host capacity" error means there are
-     no free Ampere servers in your region right now. Try another availability domain, or try
-     again later (some people need a few days); don't upgrade the account to get around it.
-   - Networking: keep "Assign a public IPv4 address" on.
-   - SSH keys: upload your public key (`~/.ssh/id_ed25519.pub`; make one with `ssh-keygen -t ed25519`).
-3. Note the instance's **public IP**, for example `203.0.113.7`.
+Do this in WSL, in your copy of the repo. Nothing here goes to the internet.
 
-**Any other VPS** (Hetzner, DigitalOcean and so on) works the same: Ubuntu 24.04, 2 GB of memory
-or more, and a public IPv4 address.
+1. **The ticket signing key.** `make ticket-key` prints two lines, `TICKET_SIGNING_KEY=…` and
+   `TICKET_KEY_ID=1`. **Save both in your password manager now.** This key signs every ticket's
+   QR code: if it's lost, tickets already sold can't be checked in. Make it here, on your computer,
+   never on a website.
+2. **The webhook secret.** `openssl rand -hex 24` prints a random value. Save it in the password
+   manager as `RAZORPAY_WEBHOOK_SECRET`.
+3. **Razorpay test keys.** In the [Razorpay Dashboard](https://dashboard.razorpay.com), switch to
+   **Test Mode** (toggle at the top), then **Account & Settings → API Keys → Generate test key**.
+   Save the **Key ID** (`rzp_test_…`) and the **Key Secret** (shown once). Also check **Account &
+   Settings → Payment capture** is set to automatic capture.
+   **Don't turn on the API key IP whitelist:** Render's outgoing address is shared and changes, so
+   payments would start failing at random.
 
-**Open ports 80 and 443.**
-- Oracle has two firewalls:
-  1. Instance → **Subnet → Security list → Add ingress rules**. Add source `0.0.0.0/0`, TCP,
-     destination port `80`, then the same for `443`.
-  2. On the server itself (Oracle's Ubuntu images block everything but SSH):
-     ```bash
-     sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-     sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
-     sudo netfilter-persistent save
-     ```
-- Other VPS providers: open 80 and 443 in their firewall panel if they have one.
+## 2. Neon: the database
 
-**Your server's hostname.** You don't need a domain: [sslip.io](https://sslip.io) turns an IP into
-a hostname. Write the IP with dashes: `203.0.113.7` becomes **`203-0-113-7.sslip.io`**. Caddy gets
-a free HTTPS certificate for it automatically. (With your own domain, point an A record at the IP
-and use that name instead.)
+1. Sign in at [neon.com](https://neon.com) with GitHub. Stay on the **Free** plan; don't add a card.
+2. **Create project:**
+   - **Name:** `pravesh`
+   - **Postgres version: 19** (the default may be 18; choose 19)
+   - **Region: AWS Asia Pacific (Singapore)**, `aws-ap-southeast-1`. It must be Singapore, next to
+     the Render service.
+3. **Limit the compute:** pick branch `main` at the top of the sidebar, then **Computes →
+   Edit → Autoscale**, and drag both ends of the slider to **0.25 CU**. Save. This makes the free
+   monthly compute hours last (100 CU-hours a month at 0.25 CU is 400 hours awake; new free
+   projects start at 0.25–2 CU, which can use them up 8 times faster). Neon's docs don't say
+   whether the free plan allows a maximum of 0.25; if the slider won't go that low, set the lowest
+   maximum it allows and tell the planning chat. Leave **Scale to zero** on: the database
+   sleeps after 5 minutes without queries and wakes in under a second.
+4. **Copy the connection string:** **Dashboard → Connect**. Choose branch `main`, database
+   `neondb`, role `neondb_owner`. **Turn off "Connection pooling"**, then copy the string. It looks
+   like this (one line):
 
-## 2. Install Docker and get the code
+   ```
+   postgresql://neondb_owner:npg_…@ep-xxxx-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+   ```
 
-Log in: `ssh ubuntu@203.0.113.7` (the user is `ubuntu` on Oracle's Ubuntu image).
+   The address must **not** contain `-pooler`. Paste it into the password manager as
+   `DATABASE_URL`. Paste it into Render exactly as copied: the app converts it itself and always
+   checks the server's certificate.
 
-```bash
-curl -fsSL https://get.docker.com | sudo sh        # Docker Engine and the compose plugin
-sudo usermod -aG docker $USER                       # use docker without sudo...
-exit                                                # ...after logging in again
-```
+   *Why direct and not pooled:* Pravesh runs as one process with at most 10 connections, far below
+   Neon's limit, and the direct address keeps every Postgres feature. Migrations and backups need
+   the direct address anyway. (A pooled string would still work: the app notices `-pooler` and
+   adjusts.)
 
-```bash
-ssh ubuntu@203.0.113.7
-git clone https://github.com/sarvagya0311singh/Pravesh.git pravesh
-cd pravesh
-docker compose version                              # should print v2.x or newer
-```
+## 3. Render Key Value: Redis
 
-## 3. Point the web app at your server (on your laptop)
+1. Sign in at [render.com](https://render.com) with GitHub. Don't add a card.
+2. **New → Key Value:**
+   - **Name:** `pravesh-redis`
+   - **Region: Singapore (Southeast Asia)**
+   - **Maxmemory Policy: noeviction**. Redis then refuses new data when full instead of quietly
+     deleting queued jobs.
+   - **Instance Type: Free** (25 MB, no disk: data goes when it restarts. That's expected.)
+3. **Create Key Value**, wait until it says *Available*, then open **Connect → Internal** and copy
+   the **Internal Key Value URL** (`redis://red-…:6379`). Save it as `REDIS_URL`. Use the internal
+   URL, not the external one: it only works from your Render services in Singapore, and it needs no
+   password.
 
-Vercel forwards `/api` and `/media` to the server named in `frontend/vercel.json`. In your
-laptop's copy of the repo, replace both `YOUR-SERVER.sslip.io` with your hostname:
+## 4. Vercel: the web app (first pass)
 
-```bash
-sed -i.bak 's/YOUR-SERVER.sslip.io/203-0-113-7.sslip.io/g' frontend/vercel.json && rm frontend/vercel.json.bak
-git commit -am "chore(deploy): point Vercel at the server" && git push
-```
+The API needs the web app's address before it can start, so the web app comes first.
 
-## 4. Create the Vercel project
+1. At [vercel.com](https://vercel.com) (Hobby plan), **Add New → Project**, import the Pravesh
+   repository.
+2. **Root Directory: `frontend`**. Vercel detects Vite; `vercel.json` sets the rest. No environment
+   variables are needed.
+3. **Deploy.** Note the address, for example **`https://pravesh.vercel.app`** (no trailing slash).
+   This is your `FRONTEND_URL`.
 
-1. Sign in at [vercel.com](https://vercel.com) with GitHub, then **Add New → Project** and import the
-   Pravesh repository.
-2. **Root Directory: `frontend`**. Vercel detects Vite; `vercel.json` sets the rest. No
-   environment variables are needed.
-3. **Deploy.** Note the address, for example **`https://pravesh.vercel.app`**. This is your
-   `FRONTEND_URL`.
+The site loads, but logging in fails until step 6.
 
-The site loads, but the API isn't running yet, so logging in fails until step 7.
+The share preview (`og:image`) uses the production address automatically. With a custom domain,
+add an environment variable `SITE_URL` (e.g. `https://tickets.example.com`) and redeploy.
 
-The share preview in `index.html` (`og:image`) needs the site's full address. On Vercel it is
-filled in at build time from `VERCEL_PROJECT_PRODUCTION_URL` (e.g. `https://pravesh.vercel.app`), so
-nothing needs setting. With a custom domain, add an environment variable `SITE_URL` (e.g.
-`https://tickets.example.com`, no trailing slash) to the Vercel project and redeploy. To check, open
-the live page source and look for `og:image`: it must start with `https://`.
+## 5. Render web service: the API and background jobs
 
-## 5. Get the Razorpay test keys
+1. **New → Web Service**, connect GitHub, choose the Pravesh repository.
+2. Fill in:
 
-In the [Razorpay Dashboard](https://dashboard.razorpay.com), switch to **Test Mode** (toggle at the
-top), then **Account & Settings → API Keys → Generate test key**. Copy the **Key ID**
-(`rzp_test_…`) and the **Key Secret** (shown once). Also check **Account & Settings → Payment
-capture** is on automatic capture.
+   | Field | Value |
+   |---|---|
+   | **Name** | `pravesh-api` (becomes `https://pravesh-api.onrender.com`; if taken, Render adds letters) |
+   | **Language** | **Docker** |
+   | **Branch** | `main` |
+   | **Region** | **Singapore (Southeast Asia)**, the same as the Key Value |
+   | **Root Directory** | `backend` |
+   | **Dockerfile Path** | `./Dockerfile` (it must point at `backend/Dockerfile`) |
+   | **Instance Type** | **Free** (512 MB, 0.1 CPU) |
 
-## 6. Fill in `.env` on the server
+3. **Environment Variables:** open `.env.production.example` in the repo and enter each setting
+   with your values (one by one, or paste `KEY=value` lines with **Add from .env**). At least:
 
-```bash
-cd ~/pravesh
-cp .env.production.example .env
-openssl rand -hex 24      # run twice: one for POSTGRES_PASSWORD, one for RAZORPAY_WEBHOOK_SECRET
-docker compose -f docker-compose.prod.yml run --rm --no-deps -e APP_ENV=development api \
-  python -m app.modules.tickets.cli    # prints TICKET_SIGNING_KEY and TICKET_KEY_ID
-nano .env
-```
+   | Key | Value |
+   |---|---|
+   | `APP_ENV` | `production` |
+   | `EMBEDDED_WORKER` | `true` (runs the background jobs inside the API: free plans have no workers) |
+   | `STORAGE_BACKEND` | `database` (covers in Postgres: Render's free disk is wiped on every sleep) |
+   | `DATABASE_URL` | the Neon string from step 2, exactly as copied |
+   | `REDIS_URL` | the internal Key Value URL from step 3 |
+   | `FRONTEND_URL` | your Vercel address from step 4, e.g. `https://pravesh.vercel.app` |
+   | `CORS_ORIGINS` | the same address |
+   | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | from step 1 (must start `rzp_test_`) |
+   | `RAZORPAY_WEBHOOK_SECRET` | from step 1 |
+   | `TICKET_SIGNING_KEY`, `TICKET_KEY_ID` | the two values from step 1 |
+   | `DEMO_MODE` | `true` for the public portfolio demo (D-077): a "Demo site" notice, test-payment hints, and 5 sample events kept upcoming |
+   | `HOLD_MINUTES` | `10` |
 
-The `run` command builds the image the first time (a few minutes). Fill in at least:
+   Leave the email and Google settings empty for now. Don't set `PORT`: Render sets it.
 
-| Setting | Value |
-|---|---|
-| `SITE_ADDRESS` | `203-0-113-7.sslip.io` |
-| `POSTGRES_PASSWORD` | the first `openssl rand -hex 24` |
-| `FRONTEND_URL` and `CORS_ORIGINS` | `https://pravesh.vercel.app` (no trailing slash) |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | from step 5 |
-| `RAZORPAY_WEBHOOK_SECRET` | the second `openssl rand -hex 24` (you'll paste it into Razorpay in step 8) |
-| `TICKET_SIGNING_KEY`, `TICKET_KEY_ID` | the two lines the ticket command printed |
-| `DEMO_MODE` | `true` for the public portfolio demo (D-077). It shows a "Demo site" notice and test-payment hints, and the worker keeps 5 sample events upcoming. It only ever adds events, and the demo organiser has no password. `make seed` stays development-only. |
+4. **Advanced:**
+   - **Docker Command:** `sh /app/start.sh`. It runs the database migrations, then starts the
+     API. If a migration fails, the API doesn't start, and the deploy fails with
+     "database migration failed; not starting the app" in the logs.
+   - **Health Check Path:** `/api/live`
+   - **Auto-Deploy:** On Commit
+   - Leave Pre-Deploy Command empty (it's for paid plans).
+5. **Create Web Service.** The first build takes several minutes. When the log shows
+   `Uvicorn running on http://0.0.0.0:10000` and the service is *Live*, open
+   `https://pravesh-api.onrender.com/api/health`: it answers `{"status":"ok",…}`. Copy this address
+   (from the top of the service page).
 
-Save a copy of `TICKET_SIGNING_KEY` in your password manager: without it, tickets already sold
-can't be checked in. Never commit `.env`.
+If the service keeps failing, the first lines of **Logs** say which setting is wrong: in production
+the API refuses a missing ticket key, non-test Razorpay keys or `http://` addresses. Starting takes
+about a minute at 0.1 CPU; that's normal.
 
-The API checks these on start and refuses to run in production with a weak or default database
-password, a missing ticket key, non-test Razorpay keys, or `http://` addresses. If it stops, the
-first lines of `docker compose -f docker-compose.prod.yml logs api` say which setting is wrong.
+## 6. Point the web app at the API
 
-## 7. Start everything
-
-```bash
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml ps -a      # migrate "Exited (0)", api "healthy"
-```
-
-You don't run the migrations yourself: every `up` first runs the one-shot **`migrate`** service
-(`alembic upgrade head`), and the API and the worker start only after it has finished
-successfully. If a migration fails, they don't start; `docker compose -f docker-compose.prod.yml
-logs migrate` shows why.
-
-Check it from your laptop: `curl https://203-0-113-7.sslip.io/api/health` answers
-`{"status":"ok"}`. The first request can take a few seconds while Caddy gets the certificate.
-Through Vercel, `https://pravesh.vercel.app/api/health` should answer the same.
-
-**Create your admin account** (it asks for a password):
+Vercel forwards `/api` and `/media` to the address in `frontend/vercel.json`. In your copy of the
+repo, replace both `YOUR-SERVICE.onrender.com` with your Render address:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec api \
-  python -m app.modules.identity.cli create-admin --email you@example.com --name "Your Name"
+sed -i 's/YOUR-SERVICE.onrender.com/pravesh-api.onrender.com/g' frontend/vercel.json
+git commit -am "chore(deploy): point Vercel at the Render service" && git push
 ```
 
-## 8. Add the Razorpay webhook
+Vercel and Render both redeploy. Then `https://pravesh.vercel.app/api/health` answers the same as
+Render, and logging in works. Covers are cached by Vercel's CDN, so repeat views don't wake or load
+the API.
 
-Razorpay calls the server directly. In the Dashboard (Test Mode): **Account & Settings → Webhooks →
-Add new webhook**.
-- **Webhook URL:** `https://203-0-113-7.sslip.io/api/payments/webhook`
-- **Secret:** the same value as `RAZORPAY_WEBHOOK_SECRET` in `.env`
+**Create your admin account.** The free plan has no shell on Render, so run this on your computer
+(WSL, in the repo). It connects to Neon directly; the string is read without showing it:
+
+```bash
+cd backend
+read -rsp "Neon connection string: " NEON && echo
+DATABASE_URL="$NEON" uv run python -m app.modules.identity.cli create-admin --email you@example.com --name "Your Name"
+unset NEON
+```
+
+It asks for the admin password.
+
+## 7. Razorpay test webhook
+
+Razorpay calls the API directly. In the Dashboard (Test Mode): **Account & Settings → Webhooks →
+Add new webhook**:
+
+- **Webhook URL:** `https://pravesh-api.onrender.com/api/payments/webhook`
+- **Secret:** the `RAZORPAY_WEBHOOK_SECRET` from step 1
 - **Active events:** `payment.captured`, `order.paid`, `payment.failed`, `refund.processed`,
   `refund.failed`
 
-Razorpay may ask for an OTP to save it. Payments are still confirmed without the webhook (the
-check after Checkout, and the worker every 2 minutes), but the webhook makes it instant and is
-how refund failures are reported.
+Razorpay may ask for an OTP to save it. A webhook to a sleeping API wakes it up; Razorpay retries
+if the first try is too slow. Payments are confirmed even without the webhook (the check after
+Checkout, and the background check every 2 minutes while awake), but the webhook makes it instant
+and is how refund failures are reported.
 
-## 9. Add Resend for email
+## 8. Resend: email (optional)
 
 Without a key, emails aren't sent. To send them:
+
 1. Sign up at [resend.com](https://resend.com) → **API Keys → Create API key** (sending access).
-2. On the server, set `RESEND_API_KEY=re_…` in `.env`.
+2. On Render: **pravesh-api → Environment**, set `RESEND_API_KEY=re_…` and save (the service
+   restarts).
 3. Without your own domain, keep `EMAIL_FROM=Pravesh <onboarding@resend.dev>`. Resend then only
    delivers to **your Resend account's email address**, which is fine for a demo. To email anyone,
    verify a domain (**Domains → Add domain**, add the DNS records) and set `EMAIL_FROM` to an
    address on it.
-4. Apply it: `docker compose -f docker-compose.prod.yml up -d` (recreates the API and worker).
 
-## 10. Smoke test
+## 9. Smoke test
 
 On `https://pravesh.vercel.app`:
 
 - [ ] The home page loads; `/api/health` says `{"status":"ok"}`.
-- [ ] Sign up as a buyer; the verify email arrives (at your Resend address).
+- [ ] Sign up as a buyer; the verify email arrives (at your Resend address, if you set up Resend).
 - [ ] Log in as the admin; **Admin** appears in the header.
 - [ ] On a second account: **Become an organiser**, create an event (starting within 12 hours, so
-      check-in is open), add a tier, upload a cover, publish.
-- [ ] The cover shows on the event page (served from the server's `/media`).
+      check-in is open), add a tier, upload a cover, publish. The cover shows on the event page.
 - [ ] As the buyer: book 2 tickets, **Reserve**, **Pay** with card `4100 2800 0000 1007` (any future
       expiry, any CVV, OTP of 4 to 10 digits) or UPI `success@razorpay`.
-- [ ] "You're in!" appears; the ticket email arrives; the ticket shows a QR under **My tickets**.
+- [ ] "You're in!" appears; the ticket shows a QR under **My tickets**.
 - [ ] Razorpay Dashboard → Webhooks shows the deliveries as successful.
 - [ ] As the organiser on a phone: open `/scan`, allow the camera, scan the QR → **Valid**; scan
       again → **Already used**.
-- [ ] Dashboard: refund the order → the buyer gets the refund email; the order ends up "Refunded".
-- [ ] `docker compose -f docker-compose.prod.yml exec backup pravesh-backup now` writes a backup.
-- [ ] On your computer, `deploy/pull-backup.sh ubuntu@203.0.113.7` saves an off-server copy.
-
-## 11. A day later: check the memory use
-
-Oracle may reclaim an Always Free server that looks idle (step 1), and memory is the easiest of its
-three measures to keep above 20%. After the server has run for a day:
-
-1. In the Oracle console: **Compute → Instances → your instance → Monitoring** (Metrics), and
-   look at **Memory utilization** for the last 24 hours. On the server, `free -m` gives the same
-   picture right now ("used" divided by "total").
-2. If it stays **under 25%**, lower the memory so the same use is a bigger share: **Edit →
-   Edit shape**, keep 1 OCPU and set the memory to **3 GB** (the server restarts; Docker starts
-   Pravesh again by itself). Don't go below 2 GB.
-3. Check again a day later.
-
-## Updating to a new version
-
-```bash
-cd ~/pravesh
-git pull
-docker compose -f docker-compose.prod.yml up -d --build   # runs new migrations first, then restarts
-```
-
-Vercel redeploys the frontend by itself on every push to `main`. Look at the logs with
-`docker compose -f docker-compose.prod.yml logs -f api worker`.
+- [ ] Dashboard: refund the order; it ends up "Refunded".
+- [ ] **The wake-up:** leave the site alone for 20 minutes (Render's Events tab shows the service
+      spinning down), then open a ticket link. "Waking up the demo server" appears, then the page.
+      You're still logged in, and the ticket and the cover are still there.
+- [ ] On your computer, `deploy/neon-backup.sh` saves a backup (next section).
 
 ## Backups and restoring
 
-The `backup` service runs `pg_dump` every night at 21:00 UTC (02:30 in India) and keeps the newest
-7 files in the `backups` volume. Covers live in the `media` volume.
+Neon's free plan only keeps 6 hours of history, so keep your own copies. Covers are in the
+database, so **one file is the whole backup**. `deploy/neon-backup.sh` runs on **your computer**
+(WSL, with Docker Desktop running). It dumps the database with the `postgres:19-alpine` image (you
+install nothing else), checks that the dump can be read back, saves it as
+`~/pravesh-backups/neon/pravesh-neon-YYYYMMDD-HHMMSS.dump` (never inside the repo) and keeps the
+newest 14. It never prints the connection string. If anything fails it says `BACKUP FAILED …`,
+exits with an error, and leaves `LAST_RUN_FAILED.txt` until a later run succeeds.
+
+Give it Neon's **direct** connection string (step 2) one of three ways:
 
 ```bash
-C="docker compose -f docker-compose.prod.yml"
-$C exec backup ls -lh /backups                     # list backups
-$C exec backup pravesh-backup now                  # make one now
-$C cp backup:/backups/pravesh-2026-12-17.dump .     # copy one off the container (then scp it home)
+# a) asked for each time (hidden while you type)
+deploy/neon-backup.sh
+
+# b) saved once in a private file, so it can run on a schedule
+mkdir -p ~/.config/pravesh && (umask 077; read -rsp "Neon connection string: " u && echo "$u" > ~/.config/pravesh/neon-url)
+deploy/neon-backup.sh
 ```
 
-Backups on the same server don't survive losing the server: copy them home every week (next
-section).
+(c: the `NEON_DATABASE_URL` environment variable.) Options: `BACKUP_DIR` (default
+`~/pravesh-backups/neon`), `KEEP` (default 14).
 
-**Restore a backup.** This replaces everything in the database with the backup's contents, so
-make a fresh backup first:
+**Run it every week**, from a calendar reminder or Windows Task Scheduler: **Create Basic Task →**
+Weekly **→ Start a program**, program `wsl.exe`, arguments
+`-e bash -lc "~/pravesh/deploy/neon-backup.sh >> ~/pravesh-backups/neon.log 2>&1"` (use your
+clone's path; this needs option b). Tick "Run task as soon as possible after a scheduled start is
+missed".
+
+**Keep the settings safe separately.** The backup doesn't hold the Render settings. Keep them in
+the password manager, above all **`TICKET_SIGNING_KEY`**: without the same key, restored tickets'
+QR codes stop scanning.
+
+**Check a backup** (restore it into a throwaway local database; nothing touches Neon):
 
 ```bash
-C="docker compose -f docker-compose.prod.yml"
-$C exec backup pravesh-backup now                  # safety copy of the current state
-$C stop api worker                                 # nobody writes during the restore
-$C exec backup sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$PGDATABASE" /backups/pravesh-2026-12-17.dump'
-$C start api worker
+docker run -d --name restore-check -e POSTGRES_PASSWORD=check -e POSTGRES_DB=check postgres:19-alpine
+sleep 5
+docker exec -i restore-check pg_restore --no-owner --no-privileges -U postgres -d check \
+  < ~/pravesh-backups/neon/pravesh-neon-20270103-100000.dump
+docker exec restore-check psql -U postgres -d check -c "select count(*) from events"
+docker rm -f restore-check
 ```
 
-To restore a file from your laptop, copy it in first:
-`$C cp pravesh-2026-12-17.dump backup:/backups/`.
-
-### Off-server backups (weekly, from your own computer)
-
-`deploy/pull-backup.sh` runs on **your computer** (Windows: inside WSL), not on the server. It
-connects over SSH, streams a fresh database dump and the `media` volume (event covers) into a new
-folder such as `~/pravesh-backups/pravesh-20270103-100000/`, checks that the dump can be read and
-the archive unpacked, and keeps the newest 14 folders. It only reads on the server: nothing there
-is written, changed or deleted. If any step fails it prints `BACKUP FAILED …`, exits with an
-error, removes the half-finished folder and leaves `LAST_RUN_FAILED.txt` in `~/pravesh-backups`
-until a later run succeeds.
+**Restore into Neon.** This replaces the data in the database. Safest is a fresh Neon project (or
+branch) and pointing Render's `DATABASE_URL` at it; to reuse the same one, take a backup first and
+suspend the Render service (**Settings → Suspend**) while restoring:
 
 ```bash
-# on your computer, in WSL, from the repo, with Docker Desktop running
-deploy/pull-backup.sh ubuntu@203.0.113.7
+read -rsp "Neon connection string (direct): " PGURL && echo && export PGURL
+docker run --rm -i -e PGURL postgres:19-alpine sh -c \
+  'pg_restore --clean --if-exists --no-owner --no-privileges -d "$PGURL"' \
+  < ~/pravesh-backups/neon/pravesh-neon-20270103-100000.dump
+unset PGURL
 ```
 
-To check the dump, the script needs `pg_restore` **19 or newer**, because the server runs
-Postgres 19. **Recommended: Docker Desktop** (with WSL integration on, and running): the script
-then uses the `postgres:19-alpine` image, and you install nothing else. It uses a local
-`pg_restore` only if that is version 19 or newer. Ubuntu's own `postgresql-client` package is
-older, so it isn't enough; a new enough one comes from the PostgreSQL apt repository
-([apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt)). If neither is available, the script
-stops before connecting and says what to do.
+Then resume the Render service.
 
-Options: `BACKUP_DIR` (default `~/pravesh-backups`; it refuses a folder inside the repo), `KEEP`
-(default 14), `SSH_OPTS` (for example `-i ~/.ssh/oracle`).
+## Updating to a new version
 
-**Run it every week.** Either put a weekly reminder in your calendar, or let Windows run it:
-**Task Scheduler → Create Basic Task →** Weekly (for example Sunday 10:00) **→ Start a program**,
-program `wsl.exe`, arguments:
+Push to `main`: Vercel and Render both redeploy by themselves. On Render, `start.sh` runs any new
+migrations before the new version starts; if one fails, the deploy fails and Render keeps serving
+the previous version. Logs:
+**pravesh-api → Logs** on Render.
 
-```
--e bash -lc "~/pravesh/deploy/pull-backup.sh ubuntu@203.0.113.7 >> ~/pravesh-backups/pull.log 2>&1"
-```
+## Limits worth knowing
 
-(Use the path of your clone, and an SSH key without a passphrase or one loaded in an agent, so it
-can run without asking.) Your computer must be on at that time; under the task's settings, tick
-"Run task as soon as possible after a scheduled start is missed". Look at `pull.log`, or for
-`LAST_RUN_FAILED.txt`, now and then.
+Checked against the official documentation on 2026-12-28. Plans change; if something here no
+longer matches, the linked page wins.
 
-**Keep `.env` and the ticket key safe separately.** The backup doesn't contain the server's
-`.env`. Save its contents in a password manager, and especially **`TICKET_SIGNING_KEY`**: without
-the same key, restored tickets' QR codes stop scanning. Update the saved copy whenever you change
-`.env`.
-
-**Restore from a pulled backup** (onto the same or a new server, after step 7):
-
-```bash
-# on your computer
-scp ~/pravesh-backups/pravesh-20270103-100000/{database.dump,media.tar.gz} ubuntu@203.0.113.7:~/
-# on the server
-cd ~/pravesh && C="docker compose -f docker-compose.prod.yml"
-$C exec -T api tar -C /data/media -xzf - < ~/media.tar.gz        # covers back in place
-$C cp ~/database.dump backup:/backups/restore.dump
-$C stop api worker                                                 # nobody writes during the restore
-$C exec backup sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$PGDATABASE" /backups/restore.dump'
-$C start api worker
-```
+| Service | Limit | What it means for Pravesh |
+|---|---|---|
+| Render free web service | 512 MB RAM, 0.1 CPU; sleeps after 15 min without inbound requests; about a minute to wake ([free](https://render.com/docs/free)) | Measured: ~110 MB at rest, ~350 MB peak, ~50 s to start (D-085) |
+| | 750 free instance hours a month per workspace ([free](https://render.com/docs/free)) | Enough for one service that sleeps; another always-on free service would share them |
+| | 5 GB outbound bandwidth a month without a card; over it, free services pause until next month ([pricing](https://render.com/pricing), [free](https://render.com/docs/free)) | Vercel caches covers, which are most of the bytes |
+| | Ephemeral disk; no shell, no pre-deploy command, no background workers on Free ([free](https://render.com/docs/free), [deploys](https://render.com/docs/deploys)) | Covers in Postgres; jobs inside the API; migrations in `start.sh`; admin created from your computer |
+| | Health checks need a 2xx/3xx within 5 s ([health checks](https://render.com/docs/health-checks)); SIGTERM, then 30 s to stop ([deploys](https://render.com/docs/deploys)) | `/api/live` answers without touching the database; the app stops cleanly within 20 s |
+| | Outbound addresses are shared and can change ([outbound IPs](https://render.com/docs/outbound-ip-addresses)) | Don't restrict the Razorpay key by IP |
+| | Regions include Singapore ([regions](https://render.com/docs/regions)); web services ([docs](https://render.com/docs/web-services)) | |
+| Render Key Value free | 25 MB, 50 connections, no persistence, one per workspace ([Key Value](https://render.com/docs/key-value)) | Redis holds only rebuildable data |
+| Render Postgres free | **Expires after 30 days** ([free](https://render.com/docs/free)) | Never use it: Neon instead |
+| Neon free | 1 GB storage per project; 100 CU-hours a month per project; scales to zero after 5 min ([plans](https://neon.com/docs/introduction/plans), [pricing](https://neon.com/pricing), [scale to zero](https://neon.com/docs/introduction/scale-to-zero)) | Max 0.25 CU = 400 awake hours a month |
+| | 5 GB egress a month; over it, the database is paused (HTTP 402) until next month ([plans](https://neon.com/docs/introduction/plans)) | Covers come from Vercel's cache, not Neon, after the first view |
+| | Restore history only 6 hours ([plans](https://neon.com/docs/introduction/plans)) | Hence your own weekly backups |
+| | Pooled addresses (`-pooler`) are PgBouncer in transaction mode ([pooling](https://neon.com/docs/connect/connection-pooling), [connect](https://neon.com/docs/connect/connect-from-any-app)) | Use the direct address |
+| | Postgres 14–19, Singapore is `aws-ap-southeast-1` ([versions](https://neon.com/docs/postgresql/postgres-version-policy), [regions](https://neon.com/docs/introduction/regions), [compute sizes](https://neon.com/docs/guides/autoscaling-guide)) | |
+| Vercel Hobby | Personal, non-commercial use ([terms](https://vercel.com/legal/terms), [fair use](https://vercel.com/docs/limits/fair-use-guidelines)) | A portfolio demo fits |
+| | Rewrites to another site are proxied ([rewrites](https://vercel.com/docs/routing/rewrites)), with a 120 s limit per request ([ROUTER_EXTERNAL_TARGET_ERROR](https://vercel.com/docs/errors/ROUTER_EXTERNAL_TARGET_ERROR)) | The site's own retries cover a longer wake-up |
+| | Caches proxied answers that say `CDN-Cache-Control` ([rewrites](https://vercel.com/docs/routing/rewrites), [CDN cache](https://vercel.com/docs/caching/cdn-cache)); on for projects created since 2026-04-06 | Covers are cached; for an older project add the header `x-vercel-enable-rewrite-caching: 1` |
+| Razorpay | Optional API key IP whitelist ([docs](https://razorpay.com/docs/payments/dashboard/account-settings/api-key-ip-whitelist/)) | Leave it off |
 
 ## If something goes wrong
 
 | Symptom | Likely cause |
 |---|---|
-| `curl https://<host>/api/health` times out | Ports 80/443 not open (both Oracle firewalls, step 1) |
-| Certificate errors | `SITE_ADDRESS` doesn't match the IP, or port 80 is blocked (Let's Encrypt checks it) |
-| `api` keeps restarting | A setting is refused: `docker compose -f docker-compose.prod.yml logs api` |
+| Render deploy fails, "not starting the app" | A migration failed; the lines above it say why (often a wrong `DATABASE_URL`) |
+| Render deploy fails with a settings error | A refused production setting: the first lines of **Logs** name it |
+| `DATABASE_URL` error mentioning the certificate | The string was changed by hand; copy it again from Neon |
 | Logging in fails with "a page that isn't allowed to call the API" | `CORS_ORIGINS` isn't exactly the Vercel address |
-| Pages load but `/api` gives 404 on Vercel | `frontend/vercel.json` still says `YOUR-SERVER` (step 3) |
-| Payments stay pending | Wrong webhook secret, or the worker isn't running (`ps`) |
+| Pages load but `/api` gives 404 on Vercel | `frontend/vercel.json` still says `YOUR-SERVICE` (step 6) |
+| "We couldn't reach Pravesh" after 3 minutes | The service failed to wake: check Render's Logs and Events; or the month's free hours or bandwidth ran out |
+| Payments stay pending | Wrong webhook secret, or the API is asleep (they're checked again when it wakes) |
 | No emails | `RESEND_API_KEY` missing, or sending to an address other than your Resend account's |
+| Neon answers "402" or "quota exceeded" | The month's compute or egress ran out; it comes back next month |
+
+## Own server (the other option)
+
+If you'd rather run everything on one Linux server you control (D-066), `docker-compose.prod.yml`
+still works: Caddy (HTTPS) in front of the API, a separate worker, Postgres, Redis, covers on a
+volume and a nightly `pg_dump`. On the server:
+
+```bash
+git clone https://github.com/<you>/pravesh.git && cd pravesh
+cp .env.production.example .env && nano .env    # also fill in the "Own server only" block
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Open ports 80 and 443, set `SITE_ADDRESS` to the server's hostname (e.g. `203-0-113-7.sslip.io`),
+and point `frontend/vercel.json` at it instead of Render. Compose runs the migrations first and sets
+`EMBEDDED_WORKER=false` and local cover storage itself. Back it up from your computer with
+`deploy/pull-backup.sh user@server`, which copies the database and the covers over SSH (see the
+comments at the top of the script).
