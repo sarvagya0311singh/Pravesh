@@ -494,3 +494,36 @@ async def test_cover_upload_rejects_files_over_5_mb(make_client: ClientFactory) 
     assert resp.status_code == 413
     assert resp.json()["detail"] == "That image is bigger than 5 MB. Choose a smaller file."
     assert (await owner.get(f"{BASE}/{event['id']}")).json()["cover_url"] is None
+
+
+@pytest.mark.parametrize(
+    ("fmt", "size", "limit"),
+    [("JPEG", (6000, 4200), 25), ("PNG", (4000, 3100), 12), ("WEBP", (4000, 3100), 12)],
+)
+async def test_cover_upload_refuses_too_many_pixels(
+    make_client: ClientFactory, fmt: str, size: tuple[int, int], limit: int
+) -> None:
+    """A small file can still unpack to a huge image; the limits keep memory inside the free
+    plan's 512 MB (Milestone 14, D-085). Checked from the header, before decoding."""
+    owner = await make_client("organiser")
+    event = await create_event(owner)
+    big = io.BytesIO()
+    Image.new("RGB", size, (10, 10, 10)).save(big, format=fmt)  # just over, a tiny file
+    resp = await owner.post(
+        f"{BASE}/{event['id']}/cover", files={"file": ("big", big.getvalue(), "image/png")}
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["msg"] == (
+        f"That image is too large ({limit} megapixels at most). Choose a smaller one."
+    )
+
+
+async def test_a_24_megapixel_camera_photo_is_accepted(make_client: ClientFactory) -> None:
+    owner = await make_client("organiser")
+    event = await create_event(owner)
+    ok = io.BytesIO()
+    Image.new("RGB", (6000, 4000), (10, 10, 10)).save(ok, format="JPEG")  # 24 MP camera photo
+    resp = await owner.post(
+        f"{BASE}/{event['id']}/cover", files={"file": ("ok.jpg", ok.getvalue(), "image/jpeg")}
+    )
+    assert resp.status_code == 200, resp.text

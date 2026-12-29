@@ -176,3 +176,4 @@ def _configure_logging() -> None:
             handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
             log.addHandler(handler)
             log.setLevel(logging.INFO)
+            log.propagate = False  # alembic's logging setup also prints the root logger

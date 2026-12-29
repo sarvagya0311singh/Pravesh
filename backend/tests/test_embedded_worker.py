@@ -13,12 +13,11 @@ tests prove:
 import asyncio
 import logging
 import os
-import stat
 import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -37,7 +36,7 @@ from app.modules.identity.models import Session
 from app.modules.notify import service as notify
 from app.modules.notify.models import Notification, NotificationKind, NotificationStatus
 from app.worker import cron_jobs
-from tests.conftest import BACKEND_DIR, ORIGIN, PASSWORD, TEST_DATABASE_URL
+from tests.conftest import BACKEND_DIR, ORIGIN, PASSWORD
 from tests.test_booking import NOW, body, expire, hold, make_event, make_users, tier_counts
 
 
@@ -324,49 +323,55 @@ async def test_sign_up_log_in_and_browsing_work_while_redis_is_down(redis_down: 
 # --- The Render start command ------------------------------------------------------------
 
 
-START = BACKEND_DIR / "start.sh"
+def test_start_runs_migrations_then_serves_one_worker_on_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uvicorn
+
+    from app import start
+
+    calls: list[str] = []
+    real_migrate = start.migrate
+
+    def migrate() -> None:
+        calls.append("migrate")
+        real_migrate()  # the real alembic upgrade, on the test database
+
+    served: dict[str, Any] = {}
+
+    def fake_run(app: str, **options: Any) -> None:
+        calls.append("serve")
+        served.update(options, app=app)
+
+    monkeypatch.setattr(start, "migrate", migrate)
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    monkeypatch.setenv("PORT", "10000")
+    assert start.main() == 0
+    assert calls == ["migrate", "serve"]
+    assert served["app"] == "app.main:app"
+    assert served["port"] == 10000
+    assert served["workers"] == 1
 
 
-def _fake_uvicorn(tmp_path: Path) -> Path:
-    """A stand-in `uvicorn` that records its arguments instead of serving."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "uvicorn"
-    fake.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/uvicorn-args"\n')
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    return bin_dir
-
-
-def _run_start(tmp_path: Path, database_url: str) -> subprocess.CompletedProcess[str]:
-    env = {
-        **os.environ,
-        "PATH": f"{_fake_uvicorn(tmp_path)}:{BACKEND_DIR / '.venv' / 'bin'}:{os.environ['PATH']}",
-        "DATABASE_URL": database_url,
-        "PORT": "10000",
-    }
-    return subprocess.run(
-        ["sh", str(START)],
+def test_start_does_not_start_the_app_when_a_migration_fails() -> None:
+    # Nothing listens on port 1: the migration can't run.
+    result = subprocess.run(
+        [sys.executable, "-m", "app.start"],
         cwd=BACKEND_DIR,
-        env=env,
+        env={
+            **os.environ,
+            "DATABASE_URL": "postgresql+asyncpg://pravesh:pravesh@127.0.0.1:1/pravesh_test",
+            "PORT": "18999",
+        },
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
     )
+    assert result.returncode == 1
+    assert "not starting the app" in result.stderr
+    assert "Uvicorn running" not in result.stderr
 
 
-def test_start_runs_migrations_then_one_uvicorn_worker_on_port(tmp_path: Path) -> None:
-    result = _run_start(tmp_path, TEST_DATABASE_URL)
-    assert result.returncode == 0, result.stderr
-    args = (tmp_path / "uvicorn-args").read_text()
-    assert "app.main:app" in args
-    assert "--port 10000" in args
-    assert "--workers 1" in args
-
-
-def test_start_does_not_start_the_app_when_a_migration_fails(tmp_path: Path) -> None:
-    # Nothing listens on port 1: the migration can't run.
-    result = _run_start(tmp_path, "postgresql+asyncpg://pravesh:pravesh@127.0.0.1:1/pravesh_test")
-    assert result.returncode != 0
-    assert not (tmp_path / "uvicorn-args").exists()
-    assert "not starting" in result.stderr
+def test_the_render_start_script_uses_the_start_module() -> None:
+    assert "exec python -m app.start" in (BACKEND_DIR / "start.sh").read_text()

@@ -34,6 +34,10 @@ from app.modules.events.schemas import (
 )
 from app.modules.events.timeutil import event_when, now_utc, to_local, to_utc
 
+# One cover is processed at a time: decoding a large image can take a few hundred MB, and the
+# free Render plan has 512 MB for everything (Milestone 14, D-085). A second upload waits.
+_image_slot = asyncio.Semaphore(1)
+
 
 @dataclass(frozen=True)
 class Actor:
@@ -348,7 +352,14 @@ async def cancel_event(db: AsyncSession, event: Event) -> Event:
 async def set_cover(db: AsyncSession, storage: Storage, event: Event, data: bytes) -> Event:
     _ensure_editable(event)
     try:
-        webp = await asyncio.to_thread(images.process_cover, data)
+        async with _image_slot:
+            webp = await asyncio.to_thread(images.process_cover, data)
+    except images.TooManyPixelsError as exc:
+        raise FieldError(
+            "file",
+            f"That image is too large ({exc.limit // 1_000_000} megapixels at most). "
+            "Choose a smaller one.",
+        ) from None
     except images.InvalidImageError:
         raise FieldError("file", "That file isn't a JPEG, PNG or WebP image.") from None
     # Our own name, never the uploaded one (D-028b).

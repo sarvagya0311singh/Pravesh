@@ -20,6 +20,10 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 COPY start.sh ./start.sh
+# Compile the app's own code now (the dependencies already are, UV_COMPILE_BYTECODE): with
+# PYTHONDONTWRITEBYTECODE nothing is cached at runtime, and at 0.1 CPU compiling on every
+# start costs many seconds (Milestone 14, D-085).
+RUN python -m compileall -q app migrations
 
 FROM python:${PYTHON_VERSION}-slim AS runtime
 RUN groupadd --system --gid 10001 pravesh \
